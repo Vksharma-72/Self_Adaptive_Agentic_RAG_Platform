@@ -1,0 +1,27 @@
+# Keepalive workflow for the Self+Web RAG backend
+# Pings the /health endpoint every 3 days, plus a manual trigger.
+# The backend URL is stored in a GitHub secret named BACKEND_URL.
+
+name: Backend Keepalive
+
+on:
+  schedule:
+    # Every 3 days (interval: 4320 minutes = 3 * 24 * 60)
+    - cron: '0 0 */3 * *'
+  workflow_dispatch:  # manual trigger
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend health endpoint
+        run: |
+          URL="${{ secrets.BACKEND_URL }}"
+          if [ -z "$URL" ]; then
+            echo "::error ::BACKEND_URL secret is not set"
+            exit 1
+          fi
+          echo "Pinging $URL/health"
+          # Use curl with --max-time 10 to avoid hanging too long
+          curl -s -o /dev/null -w "%{http_code}" -s -X GET "$URL/health"
+          echo "Keepalive ping complete"

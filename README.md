@@ -225,6 +225,87 @@ print(response.json()["answer"])
 
 ---
 
+## 🔍 Observability
+
+This project uses two complementary observability tools:
+
+| Tool | Purpose | Key Data |
+|------|---------|----------|
+| **LangSmith** | Debugging prompts and node outputs | Full LLM traces, prompt templates, token usage, node inputs/outputs, run names and tags (thread_id, user_id) |
+| **Logfire** | Latency, errors, and request volume | Request timing, FastAPI/httpx instrumentation, per-node spans (duration, blocked flag, doc count), error logs, request volume metrics |
+
+### LangSmith
+
+Enable by setting `LANGSMITH_API_KEY` and `LANGSMITH_PROJECT` in `.env`.  
+Each graph run appears as a searchable trace with:
+- **Run name**: `rag-query-{thread_id}` (or `rag-query-unknown` if not set)
+- **Tags**: `thread_id`, `user_id` (when available from request state)
+- **Visible per-node**: prompt used, retrieval decisions, document grading results, answer generation
+
+### Logfire
+
+Enable by setting `LOGFIRE_TOKEN` in `.env`.  
+Instrumentation is automatic via `setup_app()`:
+- **FastAPI**: per-request latency, error tracking, request volume
+- **httpx**: outbound HTTP call timing (Portkey, Tavily, etc.)
+- **Node spans**: `node=guard_input duration_ms=XXX blocked=False doc_count=0`, etc.
+- **Sensitive data filtered**: full user questions, answers, emails, and API keys are never logged
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+## Phase 11 — Document Upload and Per-User Context
+
+Users can upload their own documents (PDF, TXT, DOCX) and ask questions about them.
+Key features:
+
+| Feature | Description |
+|---------|-------------|
+| **Upload** | POST `/documents` with multipart/form-data; max 5 MB, PDF/TXT/DOCX only |
+| **Processing** | Background ingestion: parse, chunk, embed (Gemini), upsert to Qdrant |
+| **Status** | Documents tracked with status: `processing` → `ready` / `failed`; badge in sidebar |
+| **Per-user limit** | Max 5 documents per user (configurable via `MAX_DOCS_PER_USER`) |
+| **Scope** | Documents can be `user`-scoped (visible only to owner) or `global` |
+| **Chat integration** | Sidebar checkbox list to select which documents to use for a question |
+| **Source display** | Assistant answers show `filename + page` for document sources; URL for web sources |
+
+### Upload flow
+
+1. User clicks **Upload** in the sidebar → drag-and-drop or file selector
+2. Client-side checks for type and size before sending
+3. Upload progresses; status badge shows `processing` → `ready` / `failed`
+4. While any document is processing, `GET /documents` polls every 3 seconds
+5. User can select documents via checkboxes (default: all)
+6. Question is answered using only the selected documents' content
+
+### Configuration
+
+Add these to `.env`:
+
+```env
+MAX_UPLOAD_MB=5
+MAX_PAGES=50
+MAX_DOCS_PER_USER=5
+GLOBAL_SCOPE=false
+DEFAULT_USER_ID=<supabase-user-id>
+```
+
+### Running the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend Vite dev server starts at `http://localhost:5173/`.
+```
+
+---
+
 ## 🗑️ Simplifications Made
 
 This project is a streamlined version of a larger enterprise RAG platform. The following heavy components were **removed** to keep the agent focused and lightweight:
