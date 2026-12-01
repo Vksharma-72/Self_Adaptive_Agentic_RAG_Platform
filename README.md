@@ -1,106 +1,268 @@
 # Self+Web RAG Agent
 
-A simplified RAG (Retrieval-Augmented Generation) agent built with **LangGraph**, **LangChain**, **OpenAI**, **FAISS**, and **Tavily web search**.
+> A lightweight, production-ready **Self+Web RAG** agent built with LangGraph, LangChain, OpenAI, FAISS, and Tavily web search.
 
-## Architecture
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/langgraph-agents-green.svg)](https://langchain-ai.github.io/langgraph/)
+[![FastAPI](https://img.shields.io/badge/fastapi-api-009688.svg)](https://fastapi.tiangolo.com/)
+[![Streamlit](https://img.shields.io/badge/streamlit-UI-FF4B4B.svg)](https://streamlit.io/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-The agent follows the **Self+Web RAG** pattern from `self_rag_web.ipynb`:
+---
 
-```
-START → decide_retrieval
-  ├─ need_retrieval=False → generate_direct → END   (general knowledge)
-  └─ need_retrieval=True → retrieve → is_relevant
-        ├─ relevant docs found → generate_from_context → END
-        └─ no relevant docs → rewrite_query → web_search → is_relevant (🔁 loop)
-              → generate_from_context → END
+## 📖 Overview
+
+This project implements a **Self+Web RAG** (Retrieval-Augmented Generation) agent that intelligently decides whether to:
+
+1. **Answer from general knowledge** — when no external documents are needed.
+2. **Retrieve from a local FAISS vector store** — when the answer can be found in your indexed documents.
+3. **Fall back to Tavily web search** — when no relevant documents exist in the vector store.
+
+The architecture follows the pattern from `self_rag_web.ipynb`, orchestrated as a cyclic LangGraph state machine with **7 specialized agents**.
+
+---
+
+## 🏗️ Architecture
+
+### Agent Flow
+
+```mermaid
+graph TD
+    START([START]) --> Decide{decide_retrieval}
+    
+    Decide -->|need_retrieval = false| Direct[generate_direct<br/>General Knowledge]
+    Direct --> END([END])
+    
+    Decide -->|need_retrieval = true| Retrieve[retrieve<br/>FAISS Vector Store]
+    Retrieve --> Relevant{is_relevant<br/>Document Grading}
+    
+    Relevant -->|relevant docs found| GenContext[generate_from_context<br/>RAG Answer]
+    GenContext --> END
+    
+    Relevant -->|no relevant docs| Rewrite[rewrite_query<br/>Web Search Keywords]
+    Rewrite --> WebSearch[web_search<br/>Tavily Web Search]
+    WebSearch --> Relevant
 ```
 
 ### 7 LangGraph Agents
 
-| Agent | Purpose |
-|-------|---------|
-| `decide_retrieval` | LLM decides if external documents are needed |
-| `generate_direct` | Answers from general knowledge (no retrieval) |
-| `retrieve` | FAISS vector-store retrieval from your PDF |
-| `is_relevant` | Per-document relevance grading |
-| `generate_from_context` | RAG answer using only relevant context |
-| `rewrite_query` | Rewrites question as web-search keywords |
-| `web_search` | Tavily web search fallback |
+| # | Agent | Role |
+|---|-------|------|
+| 1 | `decide_retrieval` | LLM decides whether external documents are needed |
+| 2 | `generate_direct` | Answers from general knowledge (no retrieval) |
+| 3 | `retrieve` | FAISS vector-store retrieval from indexed PDF |
+| 4 | `is_relevant` | Per-document relevance grading |
+| 5 | `generate_from_context` | RAG answer using only relevant context |
+| 6 | `rewrite_query` | Rewrites question into web-search keywords |
+| 7 | `web_search` | Tavily web search fallback |
 
-## Project Structure
+---
+
+## 📁 Project Structure
 
 ```
-app/
-  agents/
-    graph.py          # LangGraph StateGraph (7 agents)
-    llm.py            # Shared ChatOpenAI (gpt-4o-mini)
-    prompts.py        # All agent prompts
-    state.py          # SelfRAGState TypedDict
-    nodes/            # 7 agent node implementations
-    services/
-      vector_store.py # FAISS (k=4, text-embedding-3-large)
-      web_search_service.py  # Tavily web search
-  api/
-    routes_chat.py    # POST /query endpoint
-  config.py           # Minimal settings
-  main.py             # FastAPI app
-frontend/
-  streamlit_app.py    # Simple chat UI
-.env                  # OPENAI_API_KEY, TAVILY_API_KEY
-requirements.txt      # Minimal dependencies
-self_rag_web.ipynb    # Reference notebook architecture
+.
+├── .github/                # GitHub configuration
+├── app/
+│   ├── __init__.py
+│   ├── config.py           # Settings (API keys, models, paths)
+│   ├── main.py             # FastAPI application entry point
+│   ├── agents/
+│   │   ├── graph.py          # LangGraph StateGraph (7 agents)
+│   │   ├── llm.py            # Shared ChatOpenAI (gpt-4o-mini)
+│   │   ├── prompts.py        # All agent prompt templates
+│   │   ├── state.py          # SelfRAGState TypedDict
+│   │   ├── nodes/            # Individual agent implementations
+│   │   │   ├── decide_retrieval.py
+│   │   │   ├── generate_direct.py
+│   │   │   ├── retrieve.py
+│   │   │   ├── is_relevant.py
+│   │   │   ├── generate_from_context.py
+│   │   │   ├── rewrite_query.py
+│   │   │   └── web_search.py
+│   │   └── services/
+│   │       ├── vector_store.py       # FAISS (k=4, text-embedding-3-large)
+│   │       └── web_search_service.py # Tavily web search
+│   └── api/
+│       └── routes_chat.py      # POST /query endpoint
+├── frontend/
+│   └── streamlit_app.py      # Simple chat UI
+├── DOCS/                     # Source PDF for the FAISS vector store
+├── self_rag_web.ipynb        # Reference architecture notebook
+├── .env                      # Environment variables (API keys)
+├── .gitignore
+├── README.md
+├── requirements.txt          # Minimal Python dependencies
+└── start.sh                  # One-command startup script
 ```
 
-## Quick Start
+---
+
+## 🚀 Quick Start
+
+### 1. Clone the repository
 
 ```bash
-# 1. Install dependencies
-pip install -r requirements.txt
-
-# 2. Set your API keys in .env
-#    OPENAI_API_KEY=sk-...
-#    TAVILY_API_KEY=tvly-dev-...
-
-# 3. Start everything
-./start.sh
-
-# Or start separately:
-# Backend:  uvicorn app.main:app --port 8000
-# Frontend: streamlit run frontend/streamlit_app.py --server.port 8501
+git clone <your-repo-url>
+cd <your-repo-name>
 ```
 
-## API
+### 2. Create a virtual environment and install dependencies
 
-**POST /query**
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
 
+### 3. Configure environment variables
+
+Create a `.env` file in the project root:
+
+```env
+OPENAI_API_KEY=sk-your-openai-api-key
+TAVILY_API_KEY=tvly-dev-your-tavily-api-key
+```
+
+### 4. Run the application
+
+```bash
+./start.sh
+```
+
+This starts both:
+- **Backend API**: `http://localhost:8000` (FastAPI)
+- **Frontend UI**: `http://localhost:8501` (Streamlit)
+
+Or start them separately:
+
+```bash
+# Terminal 1 — Backend
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# Terminal 2 — Frontend
+streamlit run frontend/streamlit_app.py --server.port 8501
+```
+
+---
+
+## 🔌 API
+
+### POST `/query`
+
+Send a question to the Self+Web RAG agent.
+
+**Request:**
 ```json
 {
-  "q": "Your question here",
+  "q": "Who won the Aus vs Zim World T20 match 2026 and who was the top scorer?",
   "thread_id": "optional_user_id"
 }
 ```
 
-Returns the answer, sources, and agent metadata (`need_retrieval`, `web_query`, `relevant_docs_count`).
+**Response:**
+```json
+{
+  "question": "Who won the Aus vs Zim World T20 match 2026 and who was the top scorer?",
+  "answer": "Zimbabwe won the Aus vs Zim World T20 match in 2026 by 23 runs. The top scorer for Zimbabwe was Brian Bennett, who scored 64 runs.",
+  "sources": ["TITLE: ... URL: ... CONTENT: ..."],
+  "need_retrieval": true,
+  "web_query": "Aus vs Zim World T20 match 2026 winner top scorer",
+  "relevant_docs_count": 5
+}
+```
 
-## What Was Removed
+### Other Endpoints
 
-- ❌ Logfire monitoring (all imports and spans)
-- ❌ NeMo Guardrails
-- ❌ Portkey LLM Gateway
-- ❌ Qdrant Cloud vector database (replaced with local FAISS)
-- ❌ Authentication / JWT / users
-- ❌ SQLAlchemy database (platform.db)
-- ❌ React frontend (replaced with Streamlit)
-- ❌ Document ingestion pipeline
-- ❌ RAGAS evaluation suite
-- ❌ Gemini embeddings (replaced with OpenAI text-embedding-3-large)
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | API welcome message |
+| `/health` | GET | Health check |
+| `/docs` | GET | Interactive API documentation (Swagger UI) |
 
-## What's Kept
+---
 
-- ✅ Self+Web RAG LangGraph agent (7 agents)
-- ✅ FAISS vector store with PDF source
-- ✅ Tavily web search fallback
-- ✅ FastAPI backend
-- ✅ Streamlit frontend
-- ✅ OpenAI gpt-4o-mini LLM
-- ✅ OpenAI text-embedding-3-large embeddings
+## 💡 Example Usage
+
+```python
+import requests
+
+response = requests.post(
+    "http://localhost:8000/query",
+    json={"q": "What is the capital of Japan?"}
+)
+
+print(response.json()["answer"])
+# → "The capital of Japan is Tokyo."
+```
+
+For knowledge-intensive or time-sensitive questions, the agent automatically triggers web search:
+
+```python
+response = requests.post(
+    "http://localhost:8000/query",
+    json={"q": "Who won the Aus vs Zim World T20 match 2026?"}
+)
+
+print(response.json()["answer"])
+# → "Zimbabwe won the Aus vs Zim World T20 match in 2026 by 23 runs..."
+```
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| **Orchestration** | LangGraph, LangChain |
+| **LLM** | OpenAI gpt-4o-mini |
+| **Embeddings** | OpenAI text-embedding-3-large |
+| **Vector Store** | FAISS (local) |
+| **Web Search** | Tavily |
+| **Backend API** | FastAPI |
+| **Frontend UI** | Streamlit |
+| **Language** | Python 3.11+ |
+
+---
+
+## 🗑️ Simplifications Made
+
+This project is a streamlined version of a larger enterprise RAG platform. The following heavy components were **removed** to keep the agent focused and lightweight:
+
+| Removed | Reason |
+|---------|--------|
+| Logfire monitoring | Removed observability overhead |
+| NeMo Guardrails | Removed safety rail complexity |
+| Portkey LLM Gateway | Removed proxy/gateway layer |
+| Qdrant Cloud | Replaced with local FAISS |
+| Authentication / JWT | Removed user management |
+| SQLAlchemy database | Removed persistent storage |
+| React frontend | Replaced with Streamlit |
+| Document ingestion pipeline | Removed bulk document processing |
+| RAGAS evaluation suite | Removed evaluation framework |
+| Gemini embeddings | Replaced with OpenAI embeddings |
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome! Please open an issue or submit a pull request.
+
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+---
+
+## 🙏 Acknowledgments
+
+- Architecture inspired by [`self_rag_web.ipynb`](self_rag_web.ipynb)
+- Built with [LangGraph](https://langchain-ai.github.io/langgraph/), [LangChain](https://python.langchain.com/), [FastAPI](https://fastapi.tiangolo.com/), and [Streamlit](https://streamlit.io/)
