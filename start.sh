@@ -5,7 +5,7 @@ set -e
 
 echo "🚀 Starting Self+Web RAG..."
 
-# Use the project's virtual environment and change to backend directory
+# Use the project's virtual environment
 VENV_PATH="/home/vk/Desktop/SuperProject /RAGproject/venv"
 BACKEND_DIR="/home/vk/Desktop/SuperProject /RAGproject/backend"
 FRONTEND_DIR="/home/vk/Desktop/SuperProject /RAGproject/frontend"

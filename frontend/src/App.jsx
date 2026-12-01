@@ -20,6 +20,13 @@ function App() {
     setPage(!session ? 'login' : 'chat')
   }, [session, loading])
 
+  if (page === 'loading') return (
+    <div className="loading">
+      <h2>Loading...</h2>
+      <p>Initializing Supabase authentication...</p>
+    </div>
+  )
+
   if (page === 'login') return <Login onLogin={async (creds) => { 
     const { error } = await supabase.auth.signInWithPassword(creds)
     if (error) throw error
@@ -50,7 +57,6 @@ function App() {
 
   const handleNewConversation = async () => {
     const title = newTitle || 'New conversation'
-    // Create conversation via API - for now just add to state
     const conv = { id: Date.now().toString(), title, created_at: new Date().toISOString() }
     setConversations([conv, ...conversations])
     setActiveConversation(conv.id)
@@ -94,16 +100,17 @@ function App() {
           </div>
         )}
 
-        {page === 'login' && <Login onLogin={async (creds) => { 
-          const { error } = await supabase.auth.signInWithPassword(creds)
-          if (error) throw error
-          setSession(creds ? { user: creds.user, session: creds.session } : null)
-          setPage('chat')
-        }} onSignup={async (creds) => { 
-          const { error } = await supabase.auth.signUp(creds)
-          if (error) throw error
-        }} />
-        }
+        {page === 'login' && (
+          <Login onLogin={async (creds) => { 
+            const { error } = await supabase.auth.signInWithPassword(creds)
+            if (error) throw error
+            setSession(creds ? { user: creds.user, session: creds.session } : null)
+            setPage('chat')
+          }} onSignup={async (creds) => { 
+            const { error } = await supabase.auth.signUp(creds)
+            if (error) throw error
+          }} />
+        )}
 
         {page === 'new' && (
           <div className="new-conv">
