@@ -1,0 +1,17 @@
+# Docker ignore file for Self+Web RAG backend
+venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.egg-info
+.env
+tests
+.github
+docs
+*.md
+README.md
+Dockerfile
+docker-compose.yml
+scripts/*.py
+tests/**

@@ -46,4 +46,4 @@ supabase/schema.sql
 - At the end of each phase, list files changed and how to test
 
 ## Current phase
-Phase 8 — React frontend with Supabase auth and chat history (guardrails + observability from Phases 5-6, auth from Phase 7). No further features implemented yet.
+Phase 9 — Deployment preparation (Docker, CORS, env checks, render.yaml, vercel.json, DEPLOY.md). No further features implemented yet.

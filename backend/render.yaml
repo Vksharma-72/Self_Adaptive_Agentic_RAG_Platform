@@ -1,0 +1,46 @@
+# Render.com service definition for Self+Web RAG Backend
+# -------------------------------------------------------
+# This file declares the backend service and all environment variables
+# that must be set in the Render dashboard (Dashboard → Service → Environment).
+# Do NOT add values — the vars are injected via the .env file or the dashboard.
+
+# Service name (must match the Render app name)
+service_name: self-rag-backend
+
+# Service type
+services:
+  - type: web
+    name: self-rag-backend
+    env: python
+    plan: free  # or starter/business as needed
+    # The Dockerfile is at the root of the service directory
+    dockerfilePath: ./Dockerfile
+    # The build context is the backend directory
+    buildPath: ./backend
+
+    # Environment variables (names only — values are set in the Render dashboard)
+    envVars:
+      QDRANT_URL:
+      QDRANT_API_KEY:
+      GOOGLE_API_KEY:
+      PORTKEY_API_KEY:
+      PORTKEY_VIRTUAL_KEY:
+      LANGSMITH_API_KEY:
+      LANGSMITH_PROJECT:
+      SUPABASE_URL:
+      SUPABASE_SERVICE_ROLE_KEY:
+      SUPABASE_JWT_SECRET:
+      SUPABASE_JWKS_URL:
+      ALLOWED_ORIGINS:
+      MAX_UPLOAD_MB:
+      MAX_PAGES:
+      MAX_DOCS_PER_USER:
+      EMBEDDING_MODEL:
+      EMBEDDING_DIM:
+      FLASHRANK_CACHE_DIR:
+
+# Health check path (Render uses this to keep the free dyno awake)
+healthCheckPath: /health
+
+# Port (Render will use the PORT env var; default 8000)
+# The Dockerfile uses ${PORT} so Render can inject it.
