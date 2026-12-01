@@ -1,78 +1,123 @@
-from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import MemorySaver
-from app.agents.state import AgentState
-from app.agents.nodes.common import MAX_RETRIEVAL_ATTEMPTS
-from app.agents.nodes.planner import planner_node
-from app.agents.nodes.condenser import condense_history_node
-from app.agents.nodes.rewriter import rewrite_query_node
-from app.agents.nodes.retriever import retrieve_node
-from app.agents.nodes.grader import grade_documents_node
-from app.agents.nodes.responder import generate_node, persist_answer_node
-from app.agents.nodes.verifier import verify_answer_node
+"""
+Self+Web RAG LangGraph.
 
+Complete architecture mirroring ``self_rag_web.ipynb`` with multiple LangGraph
+agents:
+
+    START → decide_retrieval
+    decide_retrieval → generate_direct   (need_retrieval=False)  → END
+    decide_retrieval → retrieve          (need_retrieval=True)
+    retrieve → is_relevant
+    is_relevant → generate_from_context  (relevant docs found)  → END
+    is_relevant → rewrite_query          (no relevant docs)
+    rewrite_query → web_search → is_relevant   (🔁 loop back to re-grade web docs)
+    generate_from_context → END
+
+Nodes (agents):
+  1. decide_retrieval   — should external docs be consulted?
+  2. generate_direct    — answer from general knowledge (no retrieval)
+  3. retrieve           — FAISS vector-store retrieval
+  4. is_relevant        — per-document relevance grading
+  5. generate_from_context — RAG answer from relevant context only
+  6. rewrite_query      — question → web-search keywords
+  7. web_search         — Tavily web search
+
+Exports:
+  self_web_rag_agent   — compiled StateGraph (no checkpointer; stateless per the notebook)
+  SelfRAGState         — graph state TypedDict
+"""
+from typing import Literal
+
+from langgraph.graph import StateGraph, START, END
+
+from app.agents.state import SelfRAGState
+from app.agents.nodes.decide_retrieval import decide_retrieval
+from app.agents.nodes.generate_direct import generate_direct
+from app.agents.nodes.retrieve import retrieve
+from app.agents.nodes.is_relevant import is_relevant
+from app.agents.nodes.generate_from_context import generate_from_context
+from app.agents.nodes.rewrite_query import rewrite_query_node
+from app.agents.nodes.web_search import web_search_node
+
+# ---------------------------------------------------------------------------
 # 1. Initialize the State Graph
-workflow = StateGraph(AgentState)
+# ---------------------------------------------------------------------------
+workflow = StateGraph(SelfRAGState)
 
-# 2. Define the Nodes
-workflow.add_node("planner", planner_node)
-workflow.add_node("condenser", condense_history_node)
-workflow.add_node("rewriter", rewrite_query_node)
-workflow.add_node("retriever", retrieve_node)
-workflow.add_node("grader", grade_documents_node)
-workflow.add_node("responder", generate_node)
-workflow.add_node("verifier", verify_answer_node)
-workflow.add_node("persist", persist_answer_node)
+# ---------------------------------------------------------------------------
+# 2. Register all agents (nodes)
+# ---------------------------------------------------------------------------
+workflow.add_node("decide_retrieval", decide_retrieval)
+workflow.add_node("generate_direct", generate_direct)
+workflow.add_node("retrieve", retrieve)
+workflow.add_node("is_relevant", is_relevant)
+workflow.add_node("generate_from_context", generate_from_context)
+workflow.add_node("rewrite_query", rewrite_query_node)
+workflow.add_node("web_search", web_search_node)
 
-workflow.set_entry_point("planner")
-workflow.add_edge("planner", "condenser")
+# ---------------------------------------------------------------------------
+# 3. Entry point
+# ---------------------------------------------------------------------------
+workflow.set_entry_point("decide_retrieval")
 
-
-def route_after_condenser(state: AgentState):
-    return "responder" if state.get("intent") == "conversational" else "rewriter"
-
-
-def route_after_grader(state: AgentState):
-    if state.get("graded_documents"):
-        return "responder"
-    # Nothing relevant — broaden the query and search once more
-    if state.get("retrieval_attempts", 0) < MAX_RETRIEVAL_ATTEMPTS:
-        return "rewriter"
-    return "responder"  # responder will answer honestly: not in the KB
-
-
-def route_after_responder(state: AgentState):
-    # Conversational answers and honest refusals have no context to verify against
-    if state.get("intent") == "conversational" or not state.get("graded_documents"):
-        return "persist"
-    return "verifier"
+# ---------------------------------------------------------------------------
+# 4. Routing functions
+# ---------------------------------------------------------------------------
+def route_after_decide(state: SelfRAGState) -> Literal["generate_direct", "retrieve"]:
+    """After decide_retrieval: direct answer or vector retrieval."""
+    if state["need_retrieval"]:
+        return "retrieve"
+    return "generate_direct"
 
 
-def route_after_verifier(state: AgentState):
-    if state.get("verified") or not state.get("regenerate"):
-        return "persist"
-    return "responder"
+def route_after_relevance(
+    state: SelfRAGState,
+) -> Literal["generate_from_context", "rewrite_query"]:
+    """After is_relevant: generate from context or fall back to web search."""
+    if state.get("relevant_docs") and len(state["relevant_docs"]) > 0:
+        return "generate_from_context"
+    return "rewrite_query"
 
 
-# 3. Edges & routing (with hard-capped retry loops)
+# ---------------------------------------------------------------------------
+# 5. Edges
+# ---------------------------------------------------------------------------
 workflow.add_conditional_edges(
-    "condenser", route_after_condenser, {"responder": "responder", "rewriter": "rewriter"}
+    "decide_retrieval",
+    route_after_decide,
+    {
+        "generate_direct": "generate_direct",
+        "retrieve": "retrieve",
+    },
 )
-workflow.add_edge("rewriter", "retriever")
-workflow.add_edge("retriever", "grader")
-workflow.add_conditional_edges(
-    "grader", route_after_grader, {"responder": "responder", "rewriter": "rewriter"}
-)
-workflow.add_conditional_edges(
-    "responder", route_after_responder, {"verifier": "verifier", "persist": "persist"}
-)
-workflow.add_conditional_edges(
-    "verifier", route_after_verifier, {"responder": "responder", "persist": "persist"}
-)
-workflow.add_edge("persist", END)
 
-# ----- MEMORY UPGRADE ------
-# MemorySaver allows the agent to remember conversations based on 'thread_id'
-checkpointer = MemorySaver()
+workflow.add_edge("generate_direct", END)
 
-# 4. Compile the Graph with Memory
-rag_agent = workflow.compile(checkpointer=checkpointer)
+# vector retrieval → relevance grading
+workflow.add_edge("retrieve", "is_relevant")
+
+# relevance router
+workflow.add_conditional_edges(
+    "is_relevant",
+    route_after_relevance,
+    {
+        "generate_from_context": "generate_from_context",
+        "rewrite_query": "rewrite_query",
+    },
+)
+
+# web fallback path (circles back to is_relevant to re-grade web docs)
+workflow.add_edge("rewrite_query", "web_search")
+workflow.add_edge("web_search", "is_relevant")  # 🔁 loop back
+
+# final
+workflow.add_edge("generate_from_context", END)
+
+# ---------------------------------------------------------------------------
+# 6. Compile the agent
+# ---------------------------------------------------------------------------
+# Stateless compile to match the notebook (no MemorySaver / checkpointer).
+self_web_rag_agent = workflow.compile()
+
+# Backwards-compatible alias used by routes_chat.py and main.py
+rag_agent = self_web_rag_agent

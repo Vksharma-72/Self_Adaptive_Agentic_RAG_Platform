@@ -1,6 +1,9 @@
+"""
+Minimal configuration for the simplified Self+Web RAG app.
+Only the settings needed by the RAG agent and API.
+"""
 import os
 from dotenv import load_dotenv
-
 
 load_dotenv()
 
@@ -8,37 +11,24 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class Settings:
-    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-    QDRANT_URL = os.getenv("QDRANT_CLUSTER_ENDPOINT")
-    QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
-    QDRANT_COLLECTION = "enterprise_rag"  # legacy CLI-ingestion collection
+    # LLM (OpenAI-compatible via the shared llm module)
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-    GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-    GROQ_MODEL = "openai/gpt-oss-120b"
-    GROQ_FALLBACK_API_KEY = os.getenv("GROQ_FALLBACK_API_KEY")
-    PORTKEY_API_KEY = os.getenv("PORTKEY_API_KEY")
-    PORTKEY_CONFIG = os.getenv("PORTKEY_CONFIG")
+    # Embeddings (FAISS vector store)
+    OPENAI_EMBEDDING_MODEL = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-large")
 
-    GROQ_SLUG = os.getenv("GROQ_SLUG")
-    GROQ_SLUG_2 = os.getenv("GROQ_SLUG_2")
+    # Web search (Tavily)
+    TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 
-    # --- Platform: auth ---
-    JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
-    JWT_ALGORITHM = "HS256"
-    JWT_EXPIRE_MINUTES = 60 * 24  # 24h
-    ADMIN_EMAIL = os.getenv("ADMIN_EMAIL")
-    ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+    # Source PDF for the FAISS vector store
+    PDF_PATH = os.path.join(BASE_DIR, "DOCS", "GATEWAY GUARDRAIL EVAL", "LLM Evaluations Guide.pdf")
 
-    # --- Platform: storage ---
-    DB_PATH = os.getenv("DB_PATH", os.path.join(BASE_DIR, "platform.db"))
-    UPLOADS_DIR = os.getenv("UPLOADS_DIR", os.path.join(BASE_DIR, "uploads"))
+    # Simple chat history database (SQLite)
+    DB_PATH = os.getenv("DB_PATH", os.path.join(BASE_DIR, "chat_history.db"))
 
-    # --- Platform: frontend ---
-    FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
-
-    # --- Optimization Lab (TurboQuant benchmarking) ---
-    BENCH_SAMPLE_SIZE = int(os.getenv("BENCH_SAMPLE_SIZE", "1000"))
-    BENCH_QUERY_COUNT = int(os.getenv("BENCH_QUERY_COUNT", "10"))
+    # Server
+    HOST = os.getenv("HOST", "0.0.0.0")
+    PORT = int(os.getenv("PORT", "8000"))
 
 
 settings = Settings()

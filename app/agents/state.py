@@ -1,31 +1,51 @@
 from typing import TypedDict, List, Annotated, Optional
 import operator
 
+from langchain_core.documents import Document
 
+
+# ---------------------------------------------------------------------------
+# Legacy AgentState — kept for backward compatibility with the previous
+# (pre Self+Web RAG) agent nodes. The active graph now uses SelfRAGState.
+# ---------------------------------------------------------------------------
 class AgentState(TypedDict):
-    # Using Annotated with operator .add ensures that messages
-    # are appended to the history rather than replaced
     messages: Annotated[List[dict], operator.add]
     current_query: str
-    # Explicit routing decision set by the planner — the graph routes on this
-    # instead of comparing free-form strings ("CONVERSATIONAL") on current_query
     intent: str  # "conversational" | "retrieval"
-    # Standalone search query produced by the rewriter (follow-ups resolved)
     search_query: str
     documents: List[str]
-    # Chunks the grader judged relevant — the responder only sees these
     graded_documents: List[str]
     plan: List[str]
     status: str
     final_answer: str
-    # Loop guards (hard-capped by the graph's conditional edges)
-    retrieval_attempts: int  # how many times retriever has run
-    answer_revision: int     # how many times the answer has been regenerated
-    verified: bool           # verifier verdict for the final answer
-    regenerate: bool         # verifier flagged the answer for one regeneration
-    # Compact summary of a long conversation, produced by the condenser
+    retrieval_attempts: int
+    answer_revision: int
+    verified: bool
+    regenerate: bool
     condensed_history: str
-    # Platform context: which workspace collection to search and its learned profile
     workspace_id: Optional[str]
     collection: Optional[str]
     profile: Optional[dict]
+
+
+# ---------------------------------------------------------------------------
+# SelfRAGState — state carried through the new Self+Web RAG graph.
+#
+# Mirrors ``self_rag_web.ipynb`` exactly:
+#
+# - ``question``        — the user's question
+# - ``need_retrieval``  — decided by the decide_retrieval agent
+# - ``docs``            — raw docs retrieved (vector or web)
+# - ``relevant_docs``   — docs that passed the relevance grader
+# - ``context``         — joined relevant docs, fed to the RAG generator
+# - ``answer``          — final answer
+# - ``web_query``       — rewritten query for Tavily web search
+# ---------------------------------------------------------------------------
+class SelfRAGState(TypedDict):
+    question: str
+    need_retrieval: bool
+    docs: List[Document]
+    relevant_docs: List[Document]
+    context: str
+    answer: str
+    web_query: str
