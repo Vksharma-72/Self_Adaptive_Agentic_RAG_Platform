@@ -40,3 +40,25 @@ logfire[fastapi,httpx]==6.1.0
 
 # --- TESTING ---
 pytest==9.2.0
+
+docx
+dotenv
+fastapi
+flashrank
+httpx
+jwt
+langchain_community
+langchain_core
+langchain_google_genai
+langchain_openai
+langchain_qdrant
+langchain_text_splitters
+langgraph
+langsmith
+logfire
+portkey_ai
+pydantic
+pydantic_settings
+pypdf
+qdrant_client
+supabase
