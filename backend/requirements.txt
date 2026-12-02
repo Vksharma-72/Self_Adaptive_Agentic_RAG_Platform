@@ -6,6 +6,7 @@
 fastapi==0.165.0
 uvicorn[standard]==0.55.0
 python-dotenv==1.2.4
+httpx>=0.28.0
 
 # --- FRONTEND ---
 streamlit==1.67.0
@@ -24,7 +25,10 @@ pydantic-settings==2.16.3
 # --- DOCUMENT LOADING ---
 pypdf==7.2.0
 python-docx==1.1.0
+
+# --- AUTH & DATABASE ---
 PyJWT>=2.15.1
+supabase>=2.34.1
 
 # --- VECTOR STORE ---
 qdrant-client==1.15.1
@@ -40,25 +44,3 @@ logfire[fastapi,httpx]==6.1.0
 
 # --- TESTING ---
 pytest==9.2.0
-
-docx
-dotenv
-fastapi
-flashrank
-httpx
-jwt
-langchain_community
-langchain_core
-langchain_google_genai
-langchain_openai
-langchain_qdrant
-langchain_text_splitters
-langgraph
-langsmith
-logfire
-portkey_ai
-pydantic
-pydantic_settings
-pypdf
-qdrant_client
-supabase
