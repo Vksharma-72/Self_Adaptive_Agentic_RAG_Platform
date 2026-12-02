@@ -1,8 +1,25 @@
 import { useState } from 'react'
 import { deleteConversation } from '../lib/api.js'
 
-export function Sidebar({ conversations, activeId, onSelect, onDelete }) {
+export function Sidebar({
+  conversations,
+  activeId,
+  onSelect,
+  onDelete,
+  onLoadConversations,
+}) {
   const [collapsed, setCollapsed] = useState(false)
+
+  const handleToggle = () => {
+    setCollapsed((prev) => {
+      const next = !prev
+      // Load conversations when opening the sidebar
+      if (next && onLoadConversations) {
+        onLoadConversations()
+      }
+      return next
+    })
+  }
 
   const handleDelete = async (id) => {
     if (window.confirm('Delete this conversation?')) {
@@ -21,7 +38,7 @@ export function Sidebar({ conversations, activeId, onSelect, onDelete }) {
         <div className="sidebar__title">Conversations</div>
         <button
           className="sidebar__toggle"
-          onClick={() => setCollapsed(!collapsed)}
+          onClick={handleToggle}
           aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
         >
           {collapsed ? 'Show' : 'Hide'}

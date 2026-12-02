@@ -7,7 +7,6 @@ import {
   deleteConversation,
 } from './lib/api.js'
 import { Chat } from './components/Chat'
-import { Sidebar } from './components/Sidebar'
 import { Login } from './components/Login'
 import { useAuth } from './lib/auth'
 
@@ -43,17 +42,25 @@ function App() {
     setPage(!session ? 'login' : 'chat')
   }, [session, loading])
 
-  // Refresh conversations whenever the session changes.
-  useEffect(() => {
-    if (!session) return
-    listConversations(session?.access_token ?? undefined).then((convs) =>
+  // Load conversations when the sidebar is opened or a conversation is selected.
+  // We do NOT auto-fetch on session change to avoid crashing on 401 when
+  // backend auth env vars are not yet configured on Render.
+  const loadConversations = async () => {
+    if (!session?.access_token) return
+    try {
+      const convs = await listConversations(session.access_token)
       setConversations(convs ?? [])
-    ).catch(() => {
-      // Auth failed — clear session and redirect to login
+    } catch (e) {
+      // On 401 or any auth failure, clear session and go to login
       setSession(null)
       setPage('login')
-    })
-  }, [session])
+    }
+  }
+
+  useEffect(() => {
+    if (loading) return
+    setPage(!session ? 'login' : 'chat')
+  }, [session, loading])
 
   if (page === 'loading') {
     return (
@@ -174,10 +181,16 @@ function App() {
             <div className="sidebar__title">Conversations</div>
             <button
               className="sidebar__toggle"
-              onClick={() => setSidebarOpen(false)}
-              aria-label="Close sidebar"
+              onClick={() => {
+                setSidebarOpen((prev) => {
+                  const next = !prev
+                  if (next) loadConversations()
+                  return next
+                })
+              }}
+              aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
             >
-              ✕
+              {sidebarOpen ? '✕' : '☰'}
             </button>
           </div>
 
