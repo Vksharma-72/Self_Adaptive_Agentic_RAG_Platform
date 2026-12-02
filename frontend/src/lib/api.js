@@ -48,7 +48,11 @@ export async function listConversations(accessToken) {
 
 /** Get messages for a conversation. GET /conversations/{id}/messages */
 export async function getMessages(id, accessToken) {
-  const res = await fetch(`${API_URL}/conversations/${encodeURIComponent(id)}/messages`, {
+  // Guard against missing or "undefined" conversation IDs.
+  if (!id || id === "undefined" || String(id).trim() === "") {
+    return []
+  }
+  const res = await fetch(`${API_URL}/conversations/${encodeURIComponent(String(id))}/messages`, {
     headers: await authHeaders(accessToken),
   })
   return handleResponse(res)

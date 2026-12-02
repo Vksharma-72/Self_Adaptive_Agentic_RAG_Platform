@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase.js'
-import { askQuestion, listConversations, getMessages, deleteConversation } from './lib/api.js'
+import {
+  askQuestion,
+  listConversations,
+  getMessages,
+  deleteConversation,
+} from './lib/api.js'
 import { Chat } from './components/Chat'
 import { Sidebar } from './components/Sidebar'
 import { Login } from './components/Login'
@@ -9,15 +14,16 @@ import { useAuth } from './lib/auth'
 function App() {
   const { user, loading } = useAuth()
   const [session, setSession] = useState(null)
-  const [page, setPage] = useState(loading ? 'loading' : !session ? 'login' : 'chat')
+  const [page, setPage] = useState(
+    loading ? 'loading' : !session ? 'login' : 'chat'
+  )
   const [conversations, setConversations] = useState([])
   const [activeConversation, setActiveConversation] = useState(null)
   const [newTitle, setNewTitle] = useState('')
-  const [input, setInput] = useState('')
-  const [loadingRag, setLoadingRag] = useState(false)
   const [error, setError] = useState(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
-  // Initialize the Supabase session and listen for auth changes.
+  // Initialize Supabase session and listen for auth changes.
   useEffect(() => {
     let mounted = true
     supabase.auth.getSession().then(({ data }) => {
@@ -37,60 +43,72 @@ function App() {
     setPage(!session ? 'login' : 'chat')
   }, [session, loading])
 
-  // Refresh conversations whenever the active conversation or session changes.
+  // Refresh conversations whenever the session changes.
   useEffect(() => {
-    if (!activeConversation) return
+    if (!session) return
     listConversations(session?.access_token ?? undefined).then((convs) =>
-      setConversations(convs),
+      setConversations(convs ?? [])
     )
-  }, [activeConversation, session])
+  }, [session])
 
-  if (page === 'loading') return (
-    <div className="loading">
-      <h2>Loading...</h2>
-      <p>Initializing Supabase authentication...</p>
-    </div>
-  )
+  if (page === 'loading') {
+    return (
+      <div className="loading">
+        <div className="loading__spinner" />
+        <p>Initializing Secure RAG...</p>
+      </div>
+    )
+  }
 
-  if (page === 'login') return (
-    <Login
-      onLogin={(userData, sess) => setSession(sess ?? null)}
-      onSignup={(userData, sess) => setSession(sess ?? null)}
-    />
-  )
+  if (page === 'login') {
+    return (
+      <Login
+        onLogin={(userData, sess) => {
+          setSession(sess ?? null)
+          setPage('chat')
+        }}
+        onSignup={(userData, sess) => {
+          setSession(sess ?? null)
+          setPage('chat')
+        }}
+      />
+    )
+  }
 
   const handleSend = async (q) => {
     if (!q.trim() || !activeConversation) return
-    setLoadingRag(true)
     setError(null)
     try {
-      const result = await askQuestion(q, activeConversation.id, session?.access_token)
-      setInput('')
-      if (!newTitle) setNewTitle(q.substring(0, 60))
+      const result = await askQuestion(
+        q,
+        activeConversation,
+        session?.access_token
+      )
+      setNewTitle('')
       // Refresh messages so the new assistant message appears
-      getMessages(activeConversation.id, session?.access_token).then((msgs) => {})
+      await getMessages(activeConversation, session?.access_token).then(() => {})
     } catch (e) {
       setError(e.message)
     }
-    setLoadingRag(false)
   }
 
   const handleNewConversation = async () => {
-    const title = newTitle || 'New conversation'
+    const title = newTitle.trim() || 'New conversation'
     setNewTitle('')
     setActiveConversation(null)
     setConversations([])
   }
 
   const handleDelete = async (id) => {
-    if (confirm('Delete this conversation?')) {
+    if (window.confirm('Delete this conversation?')) {
       try {
         await deleteConversation(id, session?.access_token)
       } catch (e) {
         setError(e.message)
       }
       setConversations(conversations.filter((c) => c.id !== id))
-      if (activeConversation?.id === id) setActiveConversation(null)
+      if (activeConversation === id) setActiveConversation(null)
+      setSidebarOpen(false)
     }
   }
 
@@ -101,52 +119,181 @@ function App() {
       setSession(null)
       setActiveConversation(null)
       setConversations([])
+      setPage('login')
     }
   }
 
   return (
     <div className="app">
-      <header>
-        <h1>Self+Web RAG</h1>
-        {user ? (
-          <button onClick={handleSignOut}>Sign out</button>
-        ) : (
-          <button onClick={() => setPage('login')}>Sign in</button>
-        )}
+      <header className="app__header">
+        <div className="app__brand">
+          <div className="app__logo">RAG</div>
+          <div className="app__title">
+            Self+Web <span>RAG</span>
+          </div>
+        </div>
+        <div className="app__actions">
+          <button
+            className="sidebar__toggle"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label="Toggle sidebar"
+          >
+            ☰
+          </button>
+          {user ? (
+            <button
+              className="login__btn"
+              onClick={handleSignOut}
+              style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', margin: 0 }}
+            >
+              Sign out
+            </button>
+          ) : (
+            <button
+              className="login__btn"
+              onClick={() => setPage('login')}
+              style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', margin: 0 }}
+            >
+              Sign in
+            </button>
+          )}
+        </div>
       </header>
 
-      <div className="main">
-        {page === 'chat' && (
-          <div className="chat-area">
-            <Sidebar
-              conversations={conversations}
-              activeId={activeConversation?.id}
-              onSelect={setActiveConversation}
-              onDelete={handleDelete}
-            />
-            <Chat
-              conversationId={activeConversation?.id}
-              onSend={handleSend}
-              onInputChange={setInput}
-              loading={loadingRag}
-              error={error}
-            />
-          </div>
-        )}
+      {sidebarOpen && <div className="backdrop" onClick={() => setSidebarOpen(false)} />}
 
-        {page === 'login' && (
-          <Login
-            onLogin={(userData, sess) => {
-              setSession(sess ?? null)
-              setPage('chat')
-            }}
-            onSignup={(userData, sess) => {
-              setSession(sess ?? null)
-              setPage('chat')
-            }}
-          />
-        )}
+      <div className="app__main">
+        <aside
+          className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
+        >
+          <div className="sidebar__header">
+            <div className="sidebar__title">Conversations</div>
+            <button
+              className="sidebar__toggle"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Close sidebar"
+            >
+              ✕
+            </button>
+          </div>
+
+          {conversations.length === 0 ? (
+            <div className="sidebar__empty">
+              No conversations yet. Start a new chat below.
+            </div>
+          ) : (
+            <div className="sidebar__list">
+              <ul>
+                {conversations.map((conv) => (
+                  <li
+                    key={conv.id}
+                    className={`sidebar__item ${
+                      activeConversation === conv.id ? 'sidebar__item--active' : ''
+                    }`}
+                    onClick={() => {
+                      setActiveConversation(conv.id)
+                      setSidebarOpen(false)
+                    }}
+                  >
+                    <div className="sidebar__icon">💬</div>
+                    <div className="sidebar__item-info">
+                      <div className="sidebar__item-title">
+                        {conv.title || 'Untitled'}
+                      </div>
+                      <div className="sidebar__item-date">
+                        {new Date(conv.created_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="new-conv">
+            <div className="new-conv__wrapper">
+              <input
+                className="new-conv__input"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="New conversation title"
+                maxLength={60}
+              />
+              <button
+                className="new-conv__btn"
+                onClick={handleNewConversation}
+                disabled={!newTitle.trim()}
+              >
+                Start
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <main className="chat-area">
+          <div className="chat__header">
+            <div className="chat__title">
+              {activeConversation
+                ? `Conversation ${activeConversation.slice(0, 8)}...`
+                : 'Select or start a conversation'}
+            </div>
+          </div>
+
+          <div className="chat__messages">
+            {activeConversation ? (
+              <Chat
+                conversationId={activeConversation}
+                onSend={handleSend}
+                loading={false}
+                error={error}
+              />
+            ) : (
+              <div className="chat__empty">
+                <div className="chat__empty-icon">🤖</div>
+                <h3>Welcome to Self+Web RAG</h3>
+                <p>
+                  Start a new conversation to ask questions. The agent can answer
+                  from your uploaded documents or fall back to web search when
+                  needed.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {activeConversation && (
+            <div className="chat__input-area">
+              <div className="input__wrapper">
+                <textarea
+                  className="input__textarea"
+                  placeholder="Ask a question..."
+                  rows={1}
+                  maxLength={2000}
+                  disabled={!activeConversation}
+                />
+                <button
+                  className="input__send"
+                  disabled={!activeConversation}
+                  aria-label="Send"
+                >
+                  ▶
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
       </div>
+
+      {error && (
+        <div className="chat__error">
+          ⚠️ {error}
+          <button
+            className="chat__error-btn"
+            onClick={() => setError(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </div>
   )
 }

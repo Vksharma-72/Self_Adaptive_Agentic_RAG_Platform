@@ -1,46 +1,69 @@
 import { useState } from 'react'
-import { listConversations, deleteConversation } from '../lib/api.js'
+import { deleteConversation } from '../lib/api.js'
 
 export function Sidebar({ conversations, activeId, onSelect, onDelete }) {
   const [collapsed, setCollapsed] = useState(false)
 
   const handleDelete = async (id) => {
-    if (confirm('Delete this conversation?')) {
-      await deleteConversation(id)
+    if (window.confirm('Delete this conversation?')) {
+      try {
+        await deleteConversation(id)
+      } catch (e) {
+        // Error handled by parent
+      }
       onDelete(id)
     }
   }
 
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
-      <div className="sidebar-header">
-        <h3>Conversations</h3>
-        <button onClick={() => setCollapsed(!collapsed)} className="toggle-btn">
+      <div className="sidebar__header">
+        <div className="sidebar__title">Conversations</div>
+        <button
+          className="sidebar__toggle"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+        >
           {collapsed ? 'Show' : 'Hide'}
         </button>
       </div>
 
       {conversations.length === 0 ? (
-        <p className="empty-state">No conversations yet</p>
+        <div className="sidebar__empty">
+          No conversations yet. Start a new chat below.
+        </div>
       ) : (
-        <ul className="conversation-list">
-          {conversations.map((conv) => (
-            <li
-              key={conv.id}
-              className={`conversation-item ${conv.id === activeId ? 'active' : ''}`}
-              onClick={() => onSelect(conv.id)}
-            >
-              <span className="conv-title">{conv.title || 'Untitled'}</span>
-              <small className="conv-date">
-                {new Date(conv.created_at).toLocaleDateString()}
-              </small>
-            </li>
-          ))}
-        </ul>
+        <div className="sidebar__list">
+          <ul>
+            {conversations.map((conv) => (
+              <li
+                key={conv.id}
+                className={`sidebar__item ${
+                  conv.id === activeId ? 'sidebar__item--active' : ''
+                }`}
+                onClick={() => onSelect(conv.id)}
+              >
+                <div className="sidebar__icon">💬</div>
+                <div className="sidebar__item-info">
+                  <div className="sidebar__item-title">
+                    {conv.title || 'Untitled'}
+                  </div>
+                  <div className="sidebar__item-date">
+                    {new Date(conv.created_at).toLocaleDateString()}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
-      <button onClick={() => onSelect(null)} className="new-conv-btn">
-        New chat
+      <button
+        onClick={() => onSelect(null)}
+        className="sidebar__new-btn"
+        aria-label="New conversation"
+      >
+        + New chat
       </button>
     </aside>
   )

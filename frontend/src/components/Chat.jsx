@@ -1,16 +1,21 @@
 import { useState, useEffect, useRef } from 'react'
-import { supabase } from '../lib/supabase.js'
-import { askQuestion, listConversations, getMessages, deleteConversation } from '../lib/api.js'
-import { Sources } from './Sources.jsx'
+import { getMessages } from '../lib/api.js'
+import { MessageBubble } from './MessageBubble'
+import { Sources } from './Sources'
 
-export function Chat({ conversationId, onSend, onInputChange, loading, error }) {
+export function Chat({ conversationId, onSend, loading, error }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [typing, setTyping] = useState(false)
+  const [sending, setSending] = useState(false)
   const [showError, setShowError] = useState(false)
-  const [retry, setRetry] = useState(false)
   const inputRef = useRef(null)
-  const messagesRef = useRef(null)
+  const messagesEndRef = useRef(null)
+
+  // Auto-scroll to bottom whenever messages change
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
 
   // Load messages when conversation changes
   useEffect(() => {
@@ -27,19 +32,17 @@ export function Chat({ conversationId, onSend, onInputChange, loading, error }) 
     }
   }
 
-  // Send message on Enter (Shift+Enter for newline)
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault()
       if (e.shiftKey) {
-        // Insert newline
-        const val = inputRef.current.value
+        const val = inputRef.current?.value || ''
         setInput(val + '\n')
       } else {
         if (input.trim()) {
-          onSend(input, conversationId)
+          handleSend(input)
           setInput('')
-          loadMessages()
+          inputRef.current?.focus()
         }
       }
     }
@@ -49,76 +52,115 @@ export function Chat({ conversationId, onSend, onInputChange, loading, error }) 
     setInput(e.target.value)
   }
 
-  const handleSendClick = async () => {
-    if (!input.trim()) return
+  const handleSend = async (q) => {
+    if (!q.trim() || !conversationId) return
+    setSending(true)
     setTyping(true)
+    setShowError(false)
     try {
-      await onSend(input, conversationId)
+      await onSend(q)
       setInput('')
       loadMessages()
     } catch (e) {
       setShowError(true)
-      setRetry(true)
+    } finally {
+      setSending(false)
+      setTyping(false)
     }
-    setTyping(false)
   }
 
   const handleRetry = async () => {
-    setRetry(false)
+    setShowError(false)
+    if (!input.trim()) return
+    setSending(true)
+    setTyping(true)
     try {
-      await onSend(input, conversationId)
+      await onSend(input)
       setInput('')
       loadMessages()
     } catch (e) {
       setShowError(true)
-      setRetry(true)
+    } finally {
+      setSending(false)
+      setTyping(false)
     }
   }
 
   return (
     <div className="chat-view">
-      <div className="message-list" ref={messagesRef}>
-        {messages.map((msg) => (
-          <div key={msg.id} className={`message-bubble ${msg.role === 'assistant' ? 'assistant' : 'user'}`}>
-            <div className="bubble-content">
-              <div className="message-text">{msg.content}</div>
-              {msg.sources && msg.sources.length > 0 && (
-                <Sources sources={msg.sources} />
-              )}
-            </div>
+      <div className="message-list" ref={messagesEndRef}>
+        {messages.length === 0 && !typing && !sending && !showError ? (
+          <div className="chat__empty-state">
+            <div className="chat__empty-icon">💬</div>
+            <h3>Start the conversation</h3>
+            <p>
+              Ask anything — the agent will search your documents and the web
+              to give you a well-sourced answer.
+            </p>
           </div>
-        ))}
-
-        {loading && <div className="typing-indicator">
-          <span />
-          <span />
-          <span />
-        </div>}
-
-        {showError && (
-          <p className="error-message">Error. <button onClick={handleRetry}>Retry</button></p>
+        ) : (
+          messages.map((msg) => (
+            <MessageBubble key={msg.id} message={msg} />
+          ))
         )}
 
-        {retry && showError && (
-          <p className="error-message">Error. <button onClick={handleRetry}>Retry</button></p>
+        {(typing || sending) && (
+          <div className="typing">
+            <span className="typing__dot"></span>
+            <span className="typing__dot"></span>
+            <span className="typing__dot"></span>
+          </div>
+        )}
+
+        {showError && (
+          <p className="chat__error">
+            Error sending message.{' '}
+            <button
+              className="chat__error-btn"
+              onClick={handleRetry}
+              style={{
+                background: 'var(--color-error)',
+                color: '#fff',
+                borderRadius: '6px',
+                padding: '0.25rem 0.75rem',
+                fontSize: '0.75rem',
+                fontWeight: 500,
+                marginLeft: 'auto',
+              }}
+            >
+              Retry
+            </button>
+          </p>
         )}
       </div>
 
-      <div className="input-wrapper">
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyDown}
-          placeholder="Type your message..."
-          rows={1}
-          maxLength={1000}
-          className="message-input"
-          disabled={loading}
-        />
-        <button onClick={handleSendClick} className="send-btn" disabled={loading || !input.trim()}>
-          Send
-        </button>
+      <div className="chat__input-area">
+        <div className="input__wrapper">
+          <textarea
+            ref={inputRef}
+            className="input__textarea"
+            value={input}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            placeholder={sending || typing ? 'Assistant is typing...' : 'Ask a question...'}
+            rows={1}
+            maxLength={2000}
+            disabled={sending || typing || !conversationId}
+          />
+          <button
+            className="input__send"
+            onClick={() => {
+              if (input.trim()) {
+                handleSend(input)
+                setInput('')
+              }
+            }}
+            disabled={sending || typing || !input.trim() || !conversationId}
+            aria-label="Send message"
+          >
+            {sending || typing ? '⏳' : '▶'}
+          </button>
+        </div>
       </div>
     </div>
   )
