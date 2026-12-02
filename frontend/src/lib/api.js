@@ -1,7 +1,10 @@
 import { supabase } from './supabase.js'
 
 // Base URL of the FastAPI backend (set via VITE_API_URL, defaults to local).
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
+  /\/+$/,
+  ''
+)
 
 // Build request headers, attaching the user's Supabase access token as a
 // Bearer token so the backend can verify the JWT and enforce ownership.

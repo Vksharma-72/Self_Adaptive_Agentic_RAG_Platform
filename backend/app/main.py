@@ -79,7 +79,7 @@ import logfire  # noqa: E402  # keep the import so Portkey can patch the
 app.include_router(routes_chat.router)                 # POST /query
 app.include_router(routes_documents.router)            # POST/GET /documents, DELETE /documents/{id}
 app.include_router(routes_health.router)               # GET /health
-app.include_router(routes_history.router, prefix="/conversations")
+app.include_router(routes_history.router)              # GET/POST/DELETE /conversations{...}
 
 
 @app.get("/")
