@@ -48,7 +48,11 @@ function App() {
     if (!session) return
     listConversations(session?.access_token ?? undefined).then((convs) =>
       setConversations(convs ?? [])
-    )
+    ).catch(() => {
+      // Auth failed — clear session and redirect to login
+      setSession(null)
+      setPage('login')
+    })
   }, [session])
 
   if (page === 'loading') {
