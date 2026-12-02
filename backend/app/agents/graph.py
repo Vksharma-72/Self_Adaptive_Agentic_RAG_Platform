@@ -86,8 +86,15 @@ def route_after_decide(state: SelfRAGState) -> Literal["generate_direct", "retri
 def route_after_relevance(
     state: SelfRAGState,
 ) -> Literal["generate_from_context", "rewrite_query"]:
-    """After is_relevant: generate from context or fall back to web search."""
+    """After is_relevant: generate from context or fall back to web search.
+
+    If web_search_enabled is False and no relevant docs were found, go
+    directly to generate_from_context (which will honestly report no
+    relevant document found) instead of falling back to web search.
+    """
     if state.get("relevant_docs") and len(state["relevant_docs"]) > 0:
+        return "generate_from_context"
+    if not state.get("web_search_enabled", True):
         return "generate_from_context"
     return "rewrite_query"
 

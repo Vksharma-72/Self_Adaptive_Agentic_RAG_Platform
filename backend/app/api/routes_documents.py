@@ -2,11 +2,11 @@
 
 Endpoints:
   POST /documents    — multipart upload; creates documents row with status
-                     processing, runs ingestion in a BackgroundTask, updates
-                     status to ready or failed.
+                       processing, runs ingestion in a BackgroundTask, updates
+                       status to ready or failed.
   GET /documents     — list current user's documents (from Supabase).
   DELETE /documents/{id} — delete a document (404 if not the user's);
-                     removes vectors from Qdrant, then the row.
+                       removes vectors from Qdrant, then the row.
 """
 
 import logging
@@ -14,11 +14,12 @@ import os
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Request, UploadFile, File
 from fastapi.responses import JSONResponse
 
 from app.core.auth import get_current_user
 from app.services.document_service import upload_document, DocumentService, MAX_DOCS_PER_USER
+from app.services.supabase_service import list_documents, create_document_record, update_document_status
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +67,16 @@ async def upload_document_route(
     if not is_valid:
         return JSONResponse(status_code=400, content={"error": error})
 
-    # Create documents row with status processing
-    # We'll use a simple approach: insert and then run ingestion
-    # In a real app, this would be a Supabase insert
-    # For now, we'll just run ingestion and return
+    # Create document record with status processing
+    doc_record = create_document_record(
+        user_id=user_id,
+        filename=original_filename,
+        original_filename=original_filename,
+        doc_id="",  # will be set after ingestion
+        scope="user",
+        status="processing",
+    )
+    doc_id = doc_record["id"]
 
     # Run ingestion in background
     def _run_ingest():
@@ -81,8 +88,32 @@ async def upload_document_route(
                 scope="user",
             )
             logger.info(f"Ingestion result: {result}")
+
+            # Update the document record with results
+            if result.get("status") == "ready":
+                update_document_status(
+                    doc_id=doc_id,
+                    user_id=user_id,
+                    status="ready",
+                    page_count=result.get("pages", 0),
+                    chunk_count=result.get("chunks", 0),
+                )
+            else:
+                update_document_status(
+                    doc_id=doc_id,
+                    user_id=user_id,
+                    status="failed",
+                )
         except Exception as e:
             logger.error(f"Ingestion background task failed: {e}")
+            try:
+                update_document_status(
+                    doc_id=doc_id,
+                    user_id=user_id,
+                    status="failed",
+                )
+            except Exception:
+                pass
 
     background_tasks.add_task(_run_ingest)
 
@@ -91,6 +122,7 @@ async def upload_document_route(
         "status": "processing",
         "message": "Document upload started. Ingestion runs in background.",
         "filename": original_filename,
+        "document_id": doc_id,
         "user_id": user_id,
     }
 
@@ -101,12 +133,8 @@ def list_user_documents(request: Request):
     user_info = get_current_user(request)
     user_id = user_info["user_id"]
 
-    # In a real app, query Supabase documents table
-    # For now, return placeholder
-    return {
-        "documents": [],
-        "message": "Document listing — Supabase integration pending",
-    }
+    documents = list_documents(user_id)
+    return {"documents": documents}
 
 
 @router.delete("/documents/{doc_id}")
@@ -118,14 +146,30 @@ def delete_document(request: Request, doc_id: str):
     user_info = get_current_user(request)
     user_id = user_info["user_id"]
 
-    # In a real app, verify ownership via Supabase then delete from Qdrant
-    # For now, placeholder
     from app.services.document_service import DocumentService
 
     svc = DocumentService(user_id=user_id, scope="user")
 
-    # Check if we can delete (placeholder ownership check)
-    # Real implementation would query Supabase first
+    # Verify ownership via Supabase first
+    from app.services.supabase_service import _get_supabase_client
+    client = _get_supabase_client()
+    conv_response = client.table("documents")\
+        .select("id")\
+        .eq("id", doc_id)\
+        .eq("user_id", user_id)\
+        .execute()
+
+    if not conv_response.data:
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found or not accessible",
+        )
+
+    # Delete vectors from Qdrant
     result = svc.delete_document(doc_id)
 
-    return {"status": result.get("status", "unknown"), "message": "Delete initiated"}
+    # Delete the document row
+    client.table("documents").delete().eq("id", doc_id).execute()
+
+    return {"status": result.get("status", "unknown"), "message": "Document deleted"}

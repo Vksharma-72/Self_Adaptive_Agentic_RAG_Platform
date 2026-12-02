@@ -197,3 +197,88 @@ def save_message(
             status_code=500,
             detail=f"Failed to save message: {response}",
         )
+
+
+def list_documents(user_id: str) -> List[Dict[str, Any]]:
+    """List all documents for a given user, ordered by created_at descending."""
+    client = _get_supabase_client()
+
+    response = client.table("documents")\
+        .select("*")\
+        .eq("user_id", user_id)\
+        .order("created_at", desc=True)\
+        .execute()
+
+    if response.data:
+        return response.data
+    return []
+
+
+def create_document_record(
+    user_id: str,
+    filename: str,
+    original_filename: str,
+    doc_id: str,
+    scope: str = "user",
+    status: str = "processing",
+    page_count: int = 0,
+    chunk_count: int = 0,
+) -> Dict[str, Any]:
+    """Create a document record in Supabase.
+
+    Returns the created document record as a dict.
+    """
+    client = _get_supabase_client()
+
+    response = client.table("documents").insert({
+        "user_id": user_id,
+        "filename": filename,
+        "original_filename": original_filename,
+        "status": status,
+        "page_count": page_count,
+        "chunk_count": chunk_count,
+        "doc_id": doc_id,
+        "scope": scope,
+    }).execute()
+
+    if response.data:
+        return response.data[0]
+    else:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to create document record: {response}",
+        )
+
+
+def update_document_status(
+    doc_id: str,
+    user_id: str,
+    status: str,
+    page_count: int | None = None,
+    chunk_count: int | None = None,
+) -> Dict[str, Any]:
+    """Update a document's status (and optional page/chunk counts).
+
+    Only the owner can update. Returns the updated record.
+    """
+    client = _get_supabase_client()
+
+    update_data: Dict[str, Any] = {"status": status}
+    if page_count is not None:
+        update_data["page_count"] = page_count
+    if chunk_count is not None:
+        update_data["chunk_count"] = chunk_count
+
+    response = client.table("documents")\
+        .update(update_data)\
+        .eq("id", doc_id)\
+        .eq("user_id", user_id)\
+        .execute()
+
+    if response.data:
+        return response.data[0]
+    else:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found or not accessible",
+        )

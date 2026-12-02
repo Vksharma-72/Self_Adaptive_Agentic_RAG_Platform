@@ -30,13 +30,13 @@ async function handleResponse(res) {
 
 /**
  * Ask the RAG agent a question.
- * POST /query  { q, conversation_id? }
+ * POST /query  { q, conversation_id?, web_search_enabled? }
  */
-export async function askQuestion(q, conversationId, accessToken) {
+export async function askQuestion(q, conversationId, accessToken, webSearchEnabled = true) {
   const res = await fetch(`${API_URL}/query`, {
     method: 'POST',
     headers: await authHeaders(accessToken),
-    body: JSON.stringify({ q, conversation_id: conversationId }),
+    body: JSON.stringify({ q, conversation_id: conversationId, web_search_enabled: webSearchEnabled }),
   })
   return handleResponse(res)
 }
@@ -45,6 +45,16 @@ export async function askQuestion(q, conversationId, accessToken) {
 export async function listConversations(accessToken) {
   const res = await fetch(`${API_URL}/conversations`, {
     headers: await authHeaders(accessToken),
+  })
+  return handleResponse(res)
+}
+
+/** Create a new conversation. POST /conversations { title } */
+export async function createConversation(title, accessToken) {
+  const res = await fetch(`${API_URL}/conversations`, {
+    method: 'POST',
+    headers: await authHeaders(accessToken),
+    body: JSON.stringify({ title }),
   })
   return handleResponse(res)
 }
@@ -64,6 +74,36 @@ export async function getMessages(id, accessToken) {
 /** Delete a conversation. DELETE /conversations/{id} */
 export async function deleteConversation(id, accessToken) {
   const res = await fetch(`${API_URL}/conversations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: await authHeaders(accessToken),
+  })
+  return handleResponse(res)
+}
+
+/** List the current user's documents. GET /documents */
+export async function listDocuments(accessToken) {
+  const res = await fetch(`${API_URL}/documents`, {
+    headers: await authHeaders(accessToken),
+  })
+  return handleResponse(res)
+}
+
+/** Upload a document. POST /documents (multipart) */
+export async function uploadDocument(file, accessToken) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const headers = { Authorization: accessToken ? `Bearer ${accessToken}` : '' }
+  const res = await fetch(`${API_URL}/documents`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  })
+  return handleResponse(res)
+}
+
+/** Delete a document. DELETE /documents/{id} */
+export async function deleteDocument(id, accessToken) {
+  const res = await fetch(`${API_URL}/documents/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: await authHeaders(accessToken),
   })

@@ -4,6 +4,9 @@ POST /query:
   - Requires valid Bearer token (supports both JWKS and shared secret).
   - Accepts optional conversation_id; if omitted, creates one with title
     = first 60 chars of the question.
+  - Accepts optional web_search_enabled (default true); when false, the
+    agent will not fall back to Tavily web search if no relevant docs are
+    found in the vector store.
   - Saves user message before running the graph, assistant message after.
   - Uses conversation_id as LangGraph thread_id.
   - Passes user_id into Portkey metadata and LangSmith tags.
@@ -33,6 +36,7 @@ router = APIRouter(tags=["chat"])
 class QueryRequest(BaseModel):
     q: str = Field(..., max_length=1000)
     conversation_id: Optional[str] = None
+    web_search_enabled: bool = True
 
 
 @router.post("/query")
@@ -103,6 +107,7 @@ def query(
         "web_query": "",
         "blocked": False,
         "user_id": user_id,
+        "web_search_enabled": query_req.web_search_enabled,
     }
 
     try:

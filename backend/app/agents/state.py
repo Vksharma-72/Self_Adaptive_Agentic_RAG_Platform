@@ -53,3 +53,4 @@ class SelfRAGState(TypedDict):
     web_query: str
     blocked: bool
     user_id: str
+    web_search_enabled: bool

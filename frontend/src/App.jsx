@@ -2,12 +2,19 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase.js'
 import {
   askQuestion,
+  createConversation,
   listConversations,
   getMessages,
   deleteConversation,
+  uploadDocument,
+  listDocuments,
+  deleteDocument,
 } from './lib/api.js'
 import { Chat } from './components/Chat'
 import { Login } from './components/Login'
+import { DocumentUpload } from './components/DocumentUpload'
+import { DocumentList } from './components/DocumentUpload'
+import { WebSearchToggle } from './components/WebSearchToggle'
 import { useAuth } from './lib/auth'
 
 function App() {
@@ -21,6 +28,7 @@ function App() {
   const [newTitle, setNewTitle] = useState('')
   const [error, setError] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true)
 
   // Initialize Supabase session and listen for auth changes.
   useEffect(() => {
@@ -93,7 +101,8 @@ function App() {
       const result = await askQuestion(
         q,
         activeConversation,
-        session?.access_token
+        session?.access_token,
+        webSearchEnabled
       )
       setNewTitle('')
       // Refresh messages so the new assistant message appears
@@ -106,8 +115,18 @@ function App() {
   const handleNewConversation = async () => {
     const title = newTitle.trim() || 'New conversation'
     setNewTitle('')
-    setActiveConversation(null)
-    setConversations([])
+    setError(null)
+    try {
+      const conv = await createConversation(title, session?.access_token)
+      const convId = conv?.id
+      if (!convId) throw new Error('No conversation id returned')
+      setActiveConversation(convId)
+      // Refresh the list so the new conversation appears in the sidebar.
+      await loadConversations()
+    } catch (e) {
+      setError(e.message)
+      setActiveConversation(null)
+    }
   }
 
   const handleDelete = async (id) => {
@@ -121,6 +140,10 @@ function App() {
       if (activeConversation === id) setActiveConversation(null)
       setSidebarOpen(false)
     }
+  }
+
+  const handleDocumentRefresh = () => {
+    // Triggered when documents change; parent re-renders DocumentList via key
   }
 
   const handleSignOut = async () => {
@@ -144,6 +167,10 @@ function App() {
           </div>
         </div>
         <div className="app__actions">
+          <WebSearchToggle
+            enabled={webSearchEnabled}
+            onChange={setWebSearchEnabled}
+          />
           <button
             className="sidebar__toggle"
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -244,6 +271,17 @@ function App() {
                 Start
               </button>
             </div>
+          </div>
+
+          <div className="documents-section">
+            <DocumentUpload
+              accessToken={session?.access_token}
+              onDocumentsChanged={handleDocumentRefresh}
+            />
+            <DocumentList
+              accessToken={session?.access_token}
+              onDocumentsChanged={handleDocumentRefresh}
+            />
           </div>
         </aside>
 
