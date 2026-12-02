@@ -305,7 +305,7 @@ class DocumentService:
                 }
                 payloads.append(payload)
 
-            _determine_qdrant_upsert(vectors, payloads, self.user_id, scope, collection_name)
+            upsert_to_qdrant(vectors, payloads, self.user_id, scope, collection_name)
 
             return {
                 "status": "ready",
@@ -321,7 +321,7 @@ class DocumentService:
     def delete_document(self, doc_id: str) -> dict:
         """Delete a document's vectors from Qdrant and return status."""
         from qdrant_client import QdrantClient
-        from qdrant_client.models import Filter must_filter
+        from qdrant_client.models import Filter
 
         client = QdrantClient(
             url=settings.QDRANT_URL,
@@ -329,41 +329,31 @@ class DocumentService:
             check_compatibility=False,
         )
 
-        # Delete vectors where doc_id matches AND user_id matches (or scope=global)
-        filter_dict = {
-            "must": [
-                {"key": "doc_id", "match": {"value": doc_id}},
-            ]
-        }
-        if self.scope == "user":
-            filter_dict["must"].append({"key": "user_id", "match": {"value": self.user_id}})
+        # Delete vectors where doc_id matches AND (scope=global OR user_id matches)
+        selector = self._build_selector(doc_id)
 
         try:
             client.delete(
                 collection_name=settings.QDRANT_COLLECTION,
-                points_selector=self._build_selector(doc_id),
+                points_selector=selector,
             )
             return {"status": "deleted"}
         except Exception as e:
             return {"status": "failed", "error": str(e)}
 
     def _build_selector(self, doc_id: str):
-        """Build a Qdrant point selector for deletion."""
-        # Simplified: delete all points with matching doc_id
-        # In production, use Filter with must on doc_id and user_id
-        from qdrant_client.models import PointIdsList
-        # We'll use a filter-based delete
+        """Build a Qdrant Filter selector for deletion by doc_id.
+
+        Includes user_id when scoped to a user so a user can only delete
+        their own vectors.
+        """
         from qdrant_client.models import Filter
 
-        return Filter(
-            must=[
-                {"key": "doc_id", "match": {"value": doc_id}},
-            ]
-        )
-        # If user-scoped, also filter by user_id
+        must = [{"key": "doc_id", "match": {"value": doc_id}}]
         if self.scope == "user":
-            filter_must.append({"key": "user_id", "match": {"value": self.user_id}})
-        return filter_must
+            must.append({"key": "user_id", "match": {"value": self.user_id}})
+
+        return Filter(must=must)
 
 
 # Convenience function for FastAPI routes

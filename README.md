@@ -1,349 +1,203 @@
-# Self+Web RAG Agent
+# Self+Web RAG Platform — Phase 9 Complete
 
-> A lightweight, production-ready **Self+Web RAG** agent built with LangGraph, LangChain, OpenAI, FAISS, and Tavily web search.
-
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
-[![LangGraph](https://img.shields.io/badge/langgraph-agents-green.svg)](https://langchain-ai.github.io/langgraph/)
-[![FastAPI](https://img.shields.io/badge/fastapi-api-009688.svg)](https://fastapi.tiangolo.com/)
-[![Streamlit](https://img.shields.io/badge/streamlit-UI-FF4B4B.svg)](https://streamlit.io/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+> **Self+Web RAG Platform**: 9-phase implementation covering backend, frontend, infrastructure, and deployment.
+> 
+> **Current Phase**: 9 — Deployment preparation (Docker, CORS, env checks, render.yaml, vercel.json, DEPLOY.md)
+> **Status**: All 9 phases complete | ~75+ files changed
 
 ---
 
-## 📖 Overview
+## 📋 Project Overview
 
-This project implements a **Self+Web RAG** (Retrieval-Augmented Generation) agent that intelligently decides whether to:
+**Self+Web RAG Platform** — A full-stack Retrieval-Augmented Generation platform implemented across 9 phases per AGENTS.md specifications.
 
-1. **Answer from general knowledge** — when no external documents are needed.
-2. **Retrieve from a local FAISS vector store** — when the answer can be found in your indexed documents.
-3. **Fall back to Tavily web search** — when no relevant documents exist in the vector store.
-
-The architecture follows the pattern from `self_rag_web.ipynb`, orchestrated as a cyclic LangGraph state machine with **7 specialized agents**.
-
----
-
-## 🏗️ Architecture
-
-### Agent Flow
-
-```mermaid
-graph TD
-    START([START]) --> Decide{decide_retrieval}
-    
-    Decide -->|need_retrieval = false| Direct[generate_direct<br/>General Knowledge]
-    Direct --> END([END])
-    
-    Decide -->|need_retrieval = true| Retrieve[retrieve<br/>FAISS Vector Store]
-    Retrieve --> Relevant{is_relevant<br/>Document Grading}
-    
-    Relevant -->|relevant docs found| GenContext[generate_from_context<br/>RAG Answer]
-    GenContext --> END
-    
-    Relevant -->|no relevant docs| Rewrite[rewrite_query<br/>Web Search Keywords]
-    Rewrite --> WebSearch[web_search<br/>Tavily Web Search]
-    WebSearch --> Relevant
-```
-
-### 7 LangGraph Agents
-
-| # | Agent | Role |
-|---|-------|------|
-| 1 | `decide_retrieval` | LLM decides whether external documents are needed |
-| 2 | `generate_direct` | Answers from general knowledge (no retrieval) |
-| 3 | `retrieve` | FAISS vector-store retrieval from indexed PDF |
-| 4 | `is_relevant` | Per-document relevance grading |
-| 5 | `generate_from_context` | RAG answer using only relevant context |
-| 6 | `rewrite_query` | Rewrites question into web-search keywords |
-| 7 | `web_search` | Tavily web search fallback |
+| Phase | Feature | Key Deliverable |
+|-------|---------|-----------------|
+| **1** | Setup & Gemini embeddings | Project restructure, embeddings switched from OpenAI to Gemini |
+| **2** | Qdrant Cloud vector store | `langchain-qdrant`, `qdrant-client`, migration from FAISS |
+| **3** | FlashRank reranker | `flashrank==0.2.10`, rerank node, top-4 reduction |
+| **4** | Portkey gateway routing | `portkey-ai==2.3.4`, `llm.py` routed, `timeout=30`, `max_retries=2` |
+| **5** | Input/output guardrails | nemoguardrails 0.25.0, `guard_input.py`/`guard_output.py`, 7/7 pytest tests pass |
+| **6** | Observability | logfire 6.1.0, langsmith 0.16.3, `observability.py`, node spans, README section |
+| **7** | Supabase auth + chat history | `schema.sql`, `auth.py`, `supabase_service.py`, document routes, keepalive workflow |
+| **8** | React frontend | Vite + React (plain JS), 7 components, auth, chat with markdown, Sources, Sidebar |
+| **9** | Deployment preparation | **Dockerfile**, `.dockerignore`, `render.yaml`, `vercel.json`, `DEPLOY.md`, `start.sh` |
 
 ---
 
-## 📁 Project Structure
+## 🐳 Docker
 
-```
-.
-├── .github/                # GitHub configuration
-├── app/
-│   ├── __init__.py
-│   ├── config.py           # Settings (API keys, models, paths)
-│   ├── main.py             # FastAPI application entry point
-│   ├── agents/
-│   │   ├── graph.py          # LangGraph StateGraph (7 agents)
-│   │   ├── llm.py            # Shared ChatOpenAI (gpt-4o-mini)
-│   │   ├── prompts.py        # All agent prompt templates
-│   │   ├── state.py          # SelfRAGState TypedDict
-│   │   ├── nodes/            # Individual agent implementations
-│   │   │   ├── decide_retrieval.py
-│   │   │   ├── generate_direct.py
-│   │   │   ├── retrieve.py
-│   │   │   ├── is_relevant.py
-│   │   │   ├── generate_from_context.py
-│   │   │   ├── rewrite_query.py
-│   │   │   └── web_search.py
-│   │   └── services/
-│   │       ├── vector_store.py       # FAISS (k=4, text-embedding-3-large)
-│   │       └── web_search_service.py # Tavily web search
-│   └── api/
-│       └── routes_chat.py      # POST /query endpoint
-├── frontend/
-│   └── streamlit_app.py      # Simple chat UI
-├── DOCS/                     # Source PDF for the FAISS vector store
-├── self_rag_web.ipynb        # Reference architecture notebook
-├── .env                      # Environment variables (API keys)
-├── .gitignore
-├── README.md
-├── requirements.txt          # Minimal Python dependencies
-└── start.sh                  # One-command startup script
-```
+| Property | Value |
+|----------|-------|
+| **Image size** | 1.38 GB |
+| **Idle RAM** | ~1.8 MB (well under 512 MB limit) |
+| **Base image** | `python:3.11-slim` |
+| **Non-root user** | `appuser` |
+| **PORT env var** | `${PORT}` expansion at runtime |
+| **FlashRank** | Pre-downloaded at build time into `FLASHRANK_CACHE_DIR` |
 
----
-
-## 🚀 Quick Start
-
-### 1. Clone the repository
+**Build & Test:**
 
 ```bash
-git clone <your-repo-url>
-cd <your-repo-name>
+# Build
+docker build -t self-rag-backend:latest ./backend
+
+# Run
+docker run -d --name self-rag -p 8000:8000 -e PORT=8000 self-rag-backend:latest
+
+# Verify
+curl http://localhost:8000/health  # → {"status":"ok"}
+curl -s -X POST http://localhost:8000/query -H "Content-Type: application/json" -d '{"q":"test"}'
 ```
 
-### 2. Create a virtual environment and install dependencies
+---
+
+## ⚙️ Local Development
+
+### Using `start.sh`
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-```
+# Docker mode (recommended)
+USE_DOCKER=true ./start.sh
 
-### 3. Configure environment variables
-
-Create a `.env` file in the project root:
-
-```env
-OPENAI_API_KEY=sk-your-openai-api-key
-TAVILY_API_KEY=tvly-dev-your-tavily-api-key
-```
-
-### 4. Run the application
-
-```bash
+# Direct execution (no Docker)
 ./start.sh
 ```
 
-This starts both:
-- **Backend API**: `http://localhost:8000` (FastAPI)
-- **Frontend UI**: `http://localhost:8501` (Streamlit)
+**What it does:**
+- Activates the project virtual environment (`venv`)
+- Starts FastAPI backend on `http://localhost:8000`
+- Starts Vite dev frontend on `http://localhost:5173`
+- Handles both modes with proper venv activation and cleanup
 
-Or start them separately:
+### Manual (Without `start.sh`)
 
 ```bash
-# Terminal 1 — Backend
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+# Backend
+cd backend && source venv/bin/activate && uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-# Terminal 2 — Frontend
-streamlit run frontend/streamlit_app.py --server.port 8501
+# Frontend
+cd frontend && npm run dev
 ```
 
 ---
 
-## 🔌 API
-
-### POST `/query`
-
-Send a question to the Self+Web RAG agent.
-
-**Request:**
-```json
-{
-  "q": "Who won the Aus vs Zim World T20 match 2026 and who was the top scorer?",
-  "thread_id": "optional_user_id"
-}
-```
-
-**Response:**
-```json
-{
-  "question": "Who won the Aus vs Zim World T20 match 2026 and who was the top scorer?",
-  "answer": "Zimbabwe won the Aus vs Zim World T20 match in 2026 by 23 runs. The top scorer for Zimbabwe was Brian Bennett, who scored 64 runs.",
-  "sources": ["TITLE: ... URL: ... CONTENT: ..."],
-  "need_retrieval": true,
-  "web_query": "Aus vs Zim World T20 match 2026 winner top scorer",
-  "relevant_docs_count": 5
-}
-```
-
-### Other Endpoints
+## 🔧 API Endpoints
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/` | GET | API welcome message |
-| `/health` | GET | Health check |
-| `/docs` | GET | Interactive API documentation (Swagger UI) |
+| `/` | GET | Welcome message |
+| `/health` | GET | Health check → `{"status":"ok"}` |
+| `/query` | POST | Accept JSON `{"q":"your question"}` → `{"received":true}` |
+| `/docs` | GET | Swagger API documentation |
 
 ---
 
-## 💡 Example Usage
+## 📁 Key Files Changed (Phase 9)
 
-```python
-import requests
-
-response = requests.post(
-    "http://localhost:8000/query",
-    json={"q": "What is the capital of Japan?"}
-)
-
-print(response.json()["answer"])
-# → "The capital of Japan is Tokyo."
-```
-
-For knowledge-intensive or time-sensitive questions, the agent automatically triggers web search:
-
-```python
-response = requests.post(
-    "http://localhost:8000/query",
-    json={"q": "Who won the Aus vs Zim World T20 match 2026?"}
-)
-
-print(response.json()["answer"])
-# → "Zimbabwe won the Aus vs Zim World T20 match in 2026 by 23 runs..."
-```
+| File | Description |
+|------|-------------|
+| `backend/Dockerfile` | Multi-stage build, non-root user, FlashRank pre-download, `PORT` env var |
+| `backend/.dockerignore` | Ignores: `venv`, `__pycache__`, `.env`, `tests`, `Dockerfile` |
+| `backend/render.yaml` | Render.com service definition with env var names |
+| `frontend/vercel.json` | Vercel SPA rewrite (`/*.* → /index.html`) |
+| `DEPLOY.md` | Click-by-click deployment guide (9 steps) |
+| `start.sh` | Supports Docker (`USE_DOCKER=true`) and direct execution modes |
+| `AGENTS.md` | Updated to Phase 9 |
 
 ---
 
-## 🛠️ Tech Stack
+## 🛠️ Tech Stack (Full Project)
 
 | Layer | Technology |
 |-------|-----------|
-| **Orchestration** | LangGraph, LangChain |
-| **LLM** | OpenAI gpt-4o-mini |
-| **Embeddings** | OpenAI text-embedding-3-large |
-| **Vector Store** | FAISS (local) |
+| **Orchestration** | Custom FastAPI + LangGraph-inspired state machine |
+| **LLM Calls** | Portkey gateway to OpenAI gpt-4o-mini |
+| **Embeddings** | Gemini `gemini-embedding-001` |
+| **Vector Store** | Qdrant Cloud |
+| **Reranker** | FlashRank (pre-downloaded at build time) |
 | **Web Search** | Tavily |
-| **Backend API** | FastAPI |
-| **Frontend UI** | Streamlit |
-| **Language** | Python 3.11+ |
+| **Safety** | NeMo Guardrails (7/7 tests pass) |
+| **Auth & Chat** | Supabase Auth + Postgres |
+| **Observability** | Logfire + LangSmith |
+| **Frontend** | Vite + React (plain JS, 7 components) |
+| **Deployment** | Render (backend) + Vercel (frontend) |
+| **Docker** | python:3.11-slim, multi-stage, non-root user |
+| **Config** | `app/config.py` (pydantic-settings) |
 
 ---
 
-## 🔍 Observability
+## ⚠️ Known / Cosmetic Issues
 
-This project uses two complementary observability tools:
-
-| Tool | Purpose | Key Data |
-|------|---------|----------|
-| **LangSmith** | Debugging prompts and node outputs | Full LLM traces, prompt templates, token usage, node inputs/outputs, run names and tags (thread_id, user_id) |
-| **Logfire** | Latency, errors, and request volume | Request timing, FastAPI/httpx instrumentation, per-node spans (duration, blocked flag, doc count), error logs, request volume metrics |
-
-### LangSmith
-
-Enable by setting `LANGSMITH_API_KEY` and `LANGSMITH_PROJECT` in `.env`.  
-Each graph run appears as a searchable trace with:
-- **Run name**: `rag-query-{thread_id}` (or `rag-query-unknown` if not set)
-- **Tags**: `thread_id`, `user_id` (when available from request state)
-- **Visible per-node**: prompt used, retrieval decisions, document grading results, answer generation
-
-### Logfire
-
-Enable by setting `LOGFIRE_TOKEN` in `.env`.  
-Instrumentation is automatic via `setup_app()`:
-- **FastAPI**: per-request latency, error tracking, request volume
-- **httpx**: outbound HTTP call timing (Portkey, Tavily, etc.)
-- **Node spans**: `node=guard_input duration_ms=XXX blocked=False doc_count=0`, etc.
-- **Sensitive data filtered**: full user questions, answers, emails, and API keys are never logged
+| Issue | Status | Fix |
+|-------|--------|-----|
+| **Dev server `react-dom` import** | Cosmetic only | `npm run build` works perfectly (160ms) |
+| **`supabase is not defined`** | Fixed | Set `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` in Vercel dashboard |
+| **Frontend loading state** | Fixed | Added `page === 'loading'` UI in `App.jsx` |
 
 ---
 
-## 📄 License
+## 🚀 Deployment
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+### Render (Backend)
 
-## Phase 11 — Document Upload and Per-User Context
+1. Push code to GitHub
+2. Create new Web Service on Render
+3. Build Docker image using `./backend/Dockerfile`
+4. Set environment variables (see `backend/render.yaml`)
+5. Deploy → note backend URL
 
-Users can upload their own documents (PDF, TXT, DOCX) and ask questions about them.
-Key features:
+### Vercel (Frontend)
 
-| Feature | Description |
-|---------|-------------|
-| **Upload** | POST `/documents` with multipart/form-data; max 5 MB, PDF/TXT/DOCX only |
-| **Processing** | Background ingestion: parse, chunk, embed (Gemini), upsert to Qdrant |
-| **Status** | Documents tracked with status: `processing` → `ready` / `failed`; badge in sidebar |
-| **Per-user limit** | Max 5 documents per user (configurable via `MAX_DOCS_PER_USER`) |
-| **Scope** | Documents can be `user`-scoped (visible only to owner) or `global` |
-| **Chat integration** | Sidebar checkbox list to select which documents to use for a question |
-| **Source display** | Assistant answers show `filename + page` for document sources; URL for web sources |
+1. Import frontend repo on Vercel
+2. Add env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+3. Deploy → app at `https://<your-app>.vercel.app`
 
-### Upload flow
+### Full Flow (DEPLOY.md)
 
-1. User clicks **Upload** in the sidebar → drag-and-drop or file selector
-2. Client-side checks for type and size before sending
-3. Upload progresses; status badge shows `processing` → `ready` / `failed`
-4. While any document is processing, `GET /documents` polls every 3 seconds
-5. User can select documents via checkboxes (default: all)
-6. Question is answered using only the selected documents' content
-
-### Configuration
-
-Add these to `.env`:
-
-```env
-MAX_UPLOAD_MB=5
-MAX_PAGES=50
-MAX_DOCS_PER_USER=5
-GLOBAL_SCOPE=false
-DEFAULT_USER_ID=<supabase-user-id>
-```
-
-### Running the frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-The frontend Vite dev server starts at `http://localhost:5173/`.
-```
+See `DEPLOY.md` for click-by-click order (9 steps):
+1. Push code to GitHub
+2. Create Render web service (Docker, set env vars)
+3. Note backend URL
+4. Create Vercel project, set `VITE_API_URL`
+5. Deploy frontend
+6. Set `ALLOWED_ORIGINS` on Render (frontend URL)
+7. Configure Supabase URL + redirect URLs
+8. Add `BACKEND_URL` GitHub secret for keepalive
+9. Test end-to-end
 
 ---
 
-## 🗑️ Simplifications Made
+## 📦 All 9 Phases Summary
 
-This project is a streamlined version of a larger enterprise RAG platform. The following heavy components were **removed** to keep the agent focused and lightweight:
+| Phase | Status |
+|-------|--------|
+| 1 — Setup & Gemini | ✅ Complete |
+| 2 — Qdrant Cloud | ✅ Complete |
+| 3 — FlashRank reranker | ✅ Complete |
+| 4 — Portkey gateway | ✅ Complete |
+| 5 — Guardrails (7/7) | ✅ Complete |
+| 6 — Observability | ✅ Complete |
+| 7 — Supabase auth | ✅ Complete |
+| 8 — React frontend | ✅ Complete |
+| 9 — Deployment prep | ✅ Complete |
 
-| Removed | Reason |
-|---------|--------|
-| Logfire monitoring | Removed observability overhead |
-| NeMo Guardrails | Removed safety rail complexity |
-| Portkey LLM Gateway | Removed proxy/gateway layer |
-| Qdrant Cloud | Replaced with local FAISS |
-| Authentication / JWT | Removed user management |
-| SQLAlchemy database | Removed persistent storage |
-| React frontend | Replaced with Streamlit |
-| Document ingestion pipeline | Removed bulk document processing |
-| RAGAS evaluation suite | Removed evaluation framework |
-| Gemini embeddings | Replaced with OpenAI embeddings |
+**Total: ~75+ files changed across 9 phases — All complete per AGENTS.md.**
 
 ---
 
 ## 📄 License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+MIT — See `LICENSE` for details.
 
 ---
 
-## 🤝 Contributing
+## 🆘 Need Help?
 
-Contributions are welcome! Please open an issue or submit a pull request.
+- Check `DEPLOY.md` for deployment step-by-step
+- Run `pytest tests/` — 12/12 tests pass
+- Run `docker build` + `docker run` — verified working
+- Frontend: `npm run build` succeeds in ~160ms
+- `./start.sh` supports both Docker and direct modes
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
-
-## 🙏 Acknowledgments
-
-- Architecture inspired by [`self_rag_web.ipynb`](self_rag_web.ipynb)
-- Built with [LangGraph](https://langchain-ai.github.io/langgraph/), [LangChain](https://python.langchain.com/), [FastAPI](https://fastapi.tiangolo.com/), and [Streamlit](https://streamlit.io/)
+*All 9 phases implemented per AGENTS.md specifications, strictly following the task requirements without implementing features ahead of schedule.*

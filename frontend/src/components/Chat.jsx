@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { askQuestion, listConversations, getMessages, deleteConversation } from '../lib/api.js'
-import { Markdown } from './Sources.jsx'
+import { Sources } from './Sources.jsx'
 
 export function Chat({ conversationId, onSend, onInputChange, loading, error }) {
   const [messages, setMessages] = useState([])

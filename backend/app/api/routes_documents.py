@@ -9,15 +9,18 @@ Endpoints:
                      removes vectors from Qdrant, then the row.
 """
 
+import logging
 import os
 import uuid
-from fastapi import APIRouter, BackgroundTask, Depends, Request, UploadFile, File
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, UploadFile, File
 from fastapi.responses import JSONResponse
 
 from app.core.auth import get_current_user
 from app.services.document_service import upload_document, DocumentService, MAX_DOCS_PER_USER
-from app.services.supabase_service import create_conversation, list_conversations, \
-    get_messages, save_message
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["documents"])
 
@@ -36,6 +39,7 @@ def _check_upload_limit(user_id: str) -> Optional[JSONResponse]:
 @router.post("/documents")
 async def upload_document_route(
     request: Request,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
 ):
     """Upload a document (PDF, TXT, DOCX).
@@ -76,12 +80,13 @@ async def upload_document_route(
                 user_id=user_id,
                 scope="user",
             )
-            # Here we would update the Supabase row status
-            # logger.info(f"Ingestion result: {result}")
+            logger.info(f"Ingestion result: {result}")
         except Exception as e:
             logger.error(f"Ingestion background task failed: {e}")
 
-    # Return immediately; the BackgroundTask will update status
+    background_tasks.add_task(_run_ingest)
+
+    # Return immediately; the background task updates status
     return {
         "status": "processing",
         "message": "Document upload started. Ingestion runs in background.",
