@@ -103,8 +103,10 @@ def _get_jwks_keys() -> list:
 def _verify_jwt_secret(token: str) -> Dict[str, Any]:
     """Verify JWT using the shared Supabase JWT secret.
 
-    Supabase access tokens are signed with the project's JWT secret.
-    We verify the signature, expiry, and audience.
+    Supabase access tokens are typically signed with RS256 (asymmetric) and
+    verified via JWKS. The shared JWT secret uses HS256 (symmetric) and only
+    works if Supabase is configured to sign with HS256. If the token uses
+    RS256, verification fails with "The specified alg value is not allowed".
     """
     settings = _get_settings()
 
@@ -114,7 +116,7 @@ def _verify_jwt_secret(token: str) -> Dict[str, Any]:
             detail="Supabase JWT secret not configured",
         )
 
-    # Decode the JWT using the secret
+    # Decode the JWT using the secret (HS256 symmetric)
     # Supabase tokens have audience "authenticated"
     try:
         payload = jwt.decode(
@@ -141,9 +143,19 @@ def _verify_jwt_secret(token: str) -> Dict[str, Any]:
             detail="Invalid token signature",
         )
     except Exception as e:
+        msg = str(e)
+        if "alg" in msg.lower() and "not allowed" in msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=(
+                    "Token algorithm not allowed by JWT secret. Supabase tokens "
+                    "are typically RS256 and require SUPABASE_URL and "
+                    "SUPABASE_JWKS_URL to be configured for JWKS verification."
+                ),
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {str(e)}",
+            detail=f"Invalid token: {msg}",
         )
 
 
@@ -193,8 +205,9 @@ def get_current_user(request: Request) -> Dict[str, str]:
     (sub claim) and email.
 
     Returns 401 for missing or invalid tokens.
-    Tries JWKS verification first (if a valid JWKS URL is configured), then
-    falls back to shared-secret verification (SUPABASE_JWT_SECRET).
+    Uses JWKS verification when a valid JWKS URL is configured (Supabase
+    standard, RS256). Falls back to shared-secret verification (HS256) only
+    when SUPABASE_JWKS_URL is not available and SUPABASE_JWT_SECRET is set.
     """
 
     settings = _get_settings()
@@ -214,21 +227,23 @@ def get_current_user(request: Request) -> Dict[str, str]:
             detail="Missing or invalid token",
         )
 
-    # Choose verification method: JWKS if a valid URL is configured,
-    # otherwise shared JWT secret. JWKS verification gracefully falls back
-    # to the shared secret if it cannot be used.
-    if _resolve_jwks_url() is not None or not settings.SUPABASE_JWT_SECRET:
-        try:
-            payload = _verify_jwt_jwks(token)
-        except HTTPException:
-            # If JWKS path raised 401 (bad token), re-raise. If it raised
-            # 500 (misconfigured), try shared-secret fallback.
-            if settings.SUPABASE_JWT_SECRET:
-                payload = _verify_jwt_secret(token)
-            else:
-                raise
-    else:
+    jwks_url = _resolve_jwks_url()
+
+    if jwks_url is not None:
+        # Primary: JWKS verification (Supabase standard RS256)
+        payload = _verify_jwt_jwks(token)
+    elif settings.SUPABASE_JWT_SECRET:
+        # Fallback: JWT secret (HS256) — only works if Supabase signs with HS256
         payload = _verify_jwt_secret(token)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=(
+                "No JWT verification method configured. Set SUPABASE_URL and "
+                "SUPABASE_JWKS_URL (recommended) or SUPABASE_JWT_SECRET in "
+                "your environment."
+            ),
+        )
 
     # Return the user id (sub) and email
     user_id = payload.get("sub")
