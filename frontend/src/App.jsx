@@ -37,6 +37,14 @@ function App() {
     setPage(!session ? 'login' : 'chat')
   }, [session, loading])
 
+  // Refresh conversations whenever the active conversation or session changes.
+  useEffect(() => {
+    if (!activeConversation) return
+    listConversations(session?.access_token ?? undefined).then((convs) =>
+      setConversations(convs),
+    )
+  }, [activeConversation, session])
+
   if (page === 'loading') return (
     <div className="loading">
       <h2>Loading...</h2>
@@ -50,11 +58,6 @@ function App() {
       onSignup={(userData, sess) => setSession(sess ?? null)}
     />
   )
-
-  useEffect(() => {
-    if (!activeConversation) return
-    listConversations(session?.access_token ?? undefined).then((convs) => setConversations(convs))
-  }, [activeConversation, session])
 
   const handleSend = async (q) => {
     if (!q.trim() || !activeConversation) return
