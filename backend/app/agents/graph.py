@@ -109,10 +109,8 @@ workflow.add_conditional_edges(
     {"generate_direct": "generate_direct", "retrieve": "retrieve"},
 )
 
-# generate_direct → END
-workflow.add_edge("generate_direct", END)
-
-# vector retrieval → reranking → relevance grading
+# generate_direct → guard_output → END (handled below)
+workflow.add_edge("generate_direct", "guard_output")
 workflow.add_edge("retrieve", "rerank")
 workflow.add_edge("rerank", "is_relevant")
 
@@ -135,9 +133,6 @@ workflow.add_edge("rewrite_query", "guard_output")
 
 # After web_search, go to guard_output
 workflow.add_edge("web_search", "guard_output")
-
-# Direct answer path: after decide_direct (generate_direct), go to guard_output
-workflow.add_edge("generate_direct", "guard_output")
 
 # final: guard_output → END
 workflow.add_edge("guard_output", END)

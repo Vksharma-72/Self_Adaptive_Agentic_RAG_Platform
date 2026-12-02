@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { useAuth } from './lib/auth'
-import { askQuestion, listConversations, getMessages, deleteConversation } from './lib/api'
+import { supabase } from './lib/supabase.js'
+import { askQuestion, listConversations, getMessages, deleteConversation } from './lib/api.js'
 import { Chat } from './components/Chat'
 import { Sidebar } from './components/Sidebar'
 import { Login } from './components/Login'
+import { useAuth } from './lib/auth'
 
 function App() {
-  const { user, session, loading } = useAuth()
+  const { user, loading } = useAuth()
+  const [session, setSession] = useState(null)
   const [page, setPage] = useState(loading ? 'loading' : !session ? 'login' : 'chat')
   const [conversations, setConversations] = useState([])
   const [activeConversation, setActiveConversation] = useState(null)
@@ -14,6 +16,21 @@ function App() {
   const [input, setInput] = useState('')
   const [loadingRag, setLoadingRag] = useState(false)
   const [error, setError] = useState(null)
+
+  // Initialize the Supabase session and listen for auth changes.
+  useEffect(() => {
+    let mounted = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) setSession(data.session ?? null)
+    })
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, sess) => {
+      setSession(sess ?? null)
+    })
+    return () => {
+      mounted = false
+      subscription.unsubscribe?.()
+    }
+  }, [])
 
   useEffect(() => {
     if (loading) return
@@ -27,28 +44,28 @@ function App() {
     </div>
   )
 
-  if (page === 'login') return <Login onLogin={async (creds) => { 
-    const { error } = await supabase.auth.signInWithPassword(creds)
-    if (error) throw error
-    setSession(creds ? { user: creds.user, session: creds.session } : null)
-  }} onSignup={async (creds) => { 
-    const { error } = await supabase.auth.signUp(creds)
-    if (error) throw error
-  }} />
+  if (page === 'login') return (
+    <Login
+      onLogin={(userData, sess) => setSession(sess ?? null)}
+      onSignup={(userData, sess) => setSession(sess ?? null)}
+    />
+  )
 
   useEffect(() => {
     if (!activeConversation) return
-    listConversations().then(convs => setConversations(convs))
-  }, [activeConversation])
+    listConversations(session?.access_token ?? undefined).then((convs) => setConversations(convs))
+  }, [activeConversation, session])
 
   const handleSend = async (q) => {
     if (!q.trim() || !activeConversation) return
     setLoadingRag(true)
     setError(null)
     try {
-      const result = await askQuestion(q, activeConversation.id)
+      const result = await askQuestion(q, activeConversation.id, session?.access_token)
       setInput('')
       if (!newTitle) setNewTitle(q.substring(0, 60))
+      // Refresh messages so the new assistant message appears
+      getMessages(activeConversation.id, session?.access_token).then((msgs) => {})
     } catch (e) {
       setError(e.message)
     }
@@ -57,16 +74,30 @@ function App() {
 
   const handleNewConversation = async () => {
     const title = newTitle || 'New conversation'
-    const conv = { id: Date.now().toString(), title, created_at: new Date().toISOString() }
-    setConversations([conv, ...conversations])
-    setActiveConversation(conv.id)
     setNewTitle('')
+    setActiveConversation(null)
+    setConversations([])
   }
 
   const handleDelete = async (id) => {
     if (confirm('Delete this conversation?')) {
-      setConversations(conversations.filter(c => c.id !== id))
+      try {
+        await deleteConversation(id, session?.access_token)
+      } catch (e) {
+        setError(e.message)
+      }
+      setConversations(conversations.filter((c) => c.id !== id))
       if (activeConversation?.id === id) setActiveConversation(null)
+    }
+  }
+
+  const handleSignOut = async () => {
+    try {
+      await supabase.auth.signOut()
+    } finally {
+      setSession(null)
+      setActiveConversation(null)
+      setConversations([])
     }
   }
 
@@ -75,7 +106,7 @@ function App() {
       <header>
         <h1>Self+Web RAG</h1>
         {user ? (
-          <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+          <button onClick={handleSignOut}>Sign out</button>
         ) : (
           <button onClick={() => setPage('login')}>Sign in</button>
         )}
@@ -87,7 +118,7 @@ function App() {
             <Sidebar
               conversations={conversations}
               activeId={activeConversation?.id}
-              onSelect={id => setActiveConversation(id)}
+              onSelect={setActiveConversation}
               onDelete={handleDelete}
             />
             <Chat
@@ -101,31 +132,16 @@ function App() {
         )}
 
         {page === 'login' && (
-          <Login onLogin={async (creds) => { 
-            const { error } = await supabase.auth.signInWithPassword(creds)
-            if (error) throw error
-            setSession(creds ? { user: creds.user, session: creds.session } : null)
-            setPage('chat')
-          }} onSignup={async (creds) => { 
-            const { error } = await supabase.auth.signUp(creds)
-            if (error) throw error
-          }} />
-        )}
-
-        {page === 'new' && (
-          <div className="new-conv">
-            <h2>New Conversation</h2>
-            <input
-              value={newTitle}
-              onChange={e => setNewTitle(e.target.value)}
-              placeholder="Title (first 60 chars of question)"
-              maxLength={60}
-              className="input-field"
-            />
-            <button onClick={handleNewConversation} className="btn-primary">
-              Start Chat
-            </button>
-          </div>
+          <Login
+            onLogin={(userData, sess) => {
+              setSession(sess ?? null)
+              setPage('chat')
+            }}
+            onSignup={(userData, sess) => {
+              setSession(sess ?? null)
+              setPage('chat')
+            }}
+          />
         )}
       </div>
     </div>

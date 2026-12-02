@@ -82,14 +82,26 @@ def instrument_node(node_func):
       - duration (ms)
       - non-sensitive fields only (e.g., doc count, blocked flag, route)
     Does NOT log full user questions, answers, emails, or API keys.
+
+    Works with both sync and async node functions. ``_node_name`` defaults to
+    the wrapped function's name so LangGraph can call the wrapper with just
+    ``state``.
     """
 
+    import asyncio
+    import inspect
     import time
 
-    async def wrapper(state: dict, *, _node_name: str, **kwargs: Any) -> dict:
+    _node_name = getattr(node_func, "__name__", "node")
+    _is_coroutine = inspect.iscoroutinefunction(node_func)
+
+    async def wrapper(state: dict, *, _node_name: str = _node_name, **kwargs: Any) -> dict:
         start = time.time()
         try:
-            result = await node_func(state, **kwargs)
+            if _is_coroutine:
+                result = await node_func(state, **kwargs)
+            else:
+                result = node_func(state, **kwargs)
             duration_ms = int((time.time() - start) * 1000)
             # Record only safe fields
             logfire.info(

@@ -11,10 +11,12 @@ POST /query:
 """
 
 import json
+import logfire
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
 
 from app.core.auth import get_current_user
 from app.core.observability import get_run_name_and_tags
@@ -23,7 +25,6 @@ from app.services.supabase_service import create_conversation, list_conversation
 from app.agents.graph import rag_agent
 from app.agents.state import SelfRAGState
 
-from app.config import Settings
 from app.core.auth import _get_settings as _get_auth_settings
 
 router = APIRouter(tags=["chat"])
